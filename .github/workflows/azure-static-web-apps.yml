@@ -40,25 +40,63 @@ jobs:
 
       - name: Build Azure Functions API
         working-directory: api
-        run: npm run build
+        run: npm run build && npm prune --omit=dev
 
-      - name: Check Azure deployment secret
-        id: check_secret
+      - name: Check Azure deployment credentials
+        id: check_azure
         env:
+          AZURE_CREDS: ${{ secrets.AZURE_CREDENTIALS }}
           AZURE_TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
         run: |
-          if [ -n "$AZURE_TOKEN" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$AZURE_CREDS" ]; then
+            echo "has_creds=true" >> "$GITHUB_OUTPUT"
           else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Azure Static Web Apps not connected yet::Frontend and api/ backend built cleanly. Add AZURE_STATIC_WEB_APPS_API_TOKEN in GitHub Settings -> Secrets and variables -> Actions to deploy automatically to Azure Static Web Apps Free (F0)."
+            echo "has_creds=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$AZURE_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Login to Azure
+        if: steps.check_azure.outputs.has_creds == 'true'
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Provision Azure Static Web App (Free F0)
+        id: azure_provision
+        if: steps.check_azure.outputs.has_creds == 'true'
+        run: |
+          set -euo pipefail
+          az group create --name seedvault-rg --location eastasia --output none
+          if ! az staticwebapp show --name seedvault-app --resource-group seedvault-rg --output none 2>/dev/null; then
+            az staticwebapp create \
+              --name seedvault-app \
+              --resource-group seedvault-rg \
+              --location eastasia \
+              --sku Free \
+              --output none
+          fi
+          TOKEN=$(az staticwebapp secrets list \
+            --name seedvault-app \
+            --resource-group seedvault-rg \
+            --query "properties.apiKey" -o tsv)
+          echo "::add-mask::$TOKEN"
+          echo "api_token=$TOKEN" >> "$GITHUB_OUTPUT"
+          HOSTNAME=$(az staticwebapp show \
+            --name seedvault-app \
+            --resource-group seedvault-rg \
+            --query "defaultHostname" -o tsv)
+          echo "url=https://$HOSTNAME" >> "$GITHUB_OUTPUT"
+          echo "LIVE_AZURE_URL=https://$HOSTNAME"
+
       - name: Deploy to Azure Static Web Apps
-        if: steps.check_secret.outputs.configured == 'true'
+        if: steps.check_azure.outputs.has_creds == 'true' || steps.check_azure.outputs.has_token == 'true'
         uses: Azure/static-web-apps-deploy@v1
         with:
-          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          azure_static_web_apps_api_token: ${{ steps.azure_provision.outputs.api_token || secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: upload
           app_location: /
