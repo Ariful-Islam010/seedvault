@@ -1,0 +1,212 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-deep: #0f0f10;
+  --bg-page: #141415;
+  --bg-card: #19191b;
+  --bg-raised: #232325;
+  --bg-hover: #1f1f22;
+  --bg-selected: #26211c;
+  --border-hairline: rgba(237, 237, 237, 0.08);
+  --border-strong: rgba(237, 237, 237, 0.14);
+  --text-primary: #ededed;
+  --text-secondary: #a1a1a6;
+  --text-muted: #85858b;
+  --accent: #e07a2f;
+  --accent-hover: #eb8a40;
+  --accent-soft: rgba(224, 122, 47, 0.14);
+  --on-accent: #0f0f10;
+  --seeders: #4cc38a;
+  --seeders-soft: rgba(76, 195, 138, 0.12);
+  --leechers: #e5484d;
+  --leechers-soft: rgba(229, 72, 77, 0.12);
+  --verified: #e0a82e;
+  --verified-soft: rgba(224, 168, 46, 0.12);
+  --shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-deep: #f4f4f5;
+  --bg-page: #fafafa;
+  --bg-card: #ffffff;
+  --bg-raised: #f1f1f3;
+  --bg-hover: #f4f4f5;
+  --bg-selected: #fdf3eb;
+  --border-hairline: rgba(23, 23, 23, 0.09);
+  --border-strong: rgba(23, 23, 23, 0.16);
+  --text-primary: #171717;
+  --text-secondary: #525252;
+  --text-muted: #6b6b70;
+  --accent: #c25e16;
+  --accent-hover: #a85012;
+  --accent-soft: rgba(194, 94, 22, 0.1);
+  --on-accent: #ffffff;
+  --seeders: #15803d;
+  --seeders-soft: rgba(21, 128, 61, 0.1);
+  --leechers: #b91c1c;
+  --leechers-soft: rgba(185, 28, 28, 0.1);
+  --verified: #a16207;
+  --verified-soft: rgba(161, 98, 7, 0.1);
+  --shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  scroll-padding-top: 64px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  min-height: 100dvh;
+}
+
+img,
+video,
+svg {
+  max-width: 100%;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visible keyboard focus rings everywhere */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Quiet scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Reusable semantic transitions (never transition-all) */
+.ui-interactive {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-standard);
+}
+
+.ui-interactive:active {
+  transform: scale(0.98);
+}
+
+/* Subtle enter animation for drawers/panels */
+@keyframes sv-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sv-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sv-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sv-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anim-fade-in {
+  animation: sv-fade-in 180ms var(--ease-standard) both;
+}
+
+.anim-drawer-right {
+  animation: sv-slide-in-right 260ms var(--ease-standard) both;
+}
+
+.anim-drawer-left {
+  animation: sv-slide-in-left 260ms var(--ease-standard) both;
+}
+
+.anim-rise-in {
+  animation: sv-rise-in 240ms var(--ease-standard) both;
+}
+
+/* Subtle hairline scroll shadow hint for table wrapper */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
