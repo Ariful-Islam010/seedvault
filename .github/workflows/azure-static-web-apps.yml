@@ -15,7 +15,7 @@ jobs:
   build_and_deploy:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-latest
-    name: Build & Deploy (Azure Static Web Apps Free)
+    name: Build & Deploy (Azure SWA Free + Functions API)
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,15 +23,23 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
           cache: npm
 
-      - name: Install dependencies
+      - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build production bundle
+      - name: Build frontend bundle
         env:
           VITE_BASE_PATH: /
+        run: npm run build
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Build Azure Functions API
+        working-directory: api
         run: npm run build
 
       - name: Check Azure deployment secret
@@ -43,7 +51,7 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Azure Static Web Apps not connected yet::Build succeeded. Add AZURE_STATIC_WEB_APPS_API_TOKEN in Settings -> Secrets and variables -> Actions to deploy automatically to Azure Static Web Apps Free Tier."
+            echo "::notice title=Azure Static Web Apps not connected yet::Frontend and api/ backend built cleanly. Add AZURE_STATIC_WEB_APPS_API_TOKEN in GitHub Settings -> Secrets and variables -> Actions to deploy automatically to Azure Static Web Apps Free (F0)."
           fi
 
       - name: Deploy to Azure Static Web Apps
@@ -54,8 +62,10 @@ jobs:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: upload
           app_location: /
+          api_location: api
           output_location: dist
           skip_app_build: true
+          skip_api_build: true
 
   close_pull_request_job:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'

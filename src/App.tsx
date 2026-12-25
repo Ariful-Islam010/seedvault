@@ -9,6 +9,22 @@ import type {
 } from './types'
 import { CATEGORIES, INITIAL_REQUESTS, INITIAL_TORRENTS } from './data/torrents'
 import { copyToClipboard } from './utils/format'
+import {
+  addCommentApi,
+  checkApiHealth,
+  createRequestApi,
+  createTorrentApi,
+  fetchRequests,
+  fetchTorrents,
+  loadLocalRequests,
+  loadLocalTorrents,
+  loadUpvotedIds,
+  saveLocalRequests,
+  saveLocalTorrents,
+  saveUpvotedIds,
+  voteRequestApi,
+  type BackendStatus,
+} from './utils/api'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { MobileBottomNav } from './components/MobileBottomNav'
@@ -23,8 +39,15 @@ import { Toast } from './components/Toast'
 const PAGE_SIZE = 12
 
 export default function App() {
-  const [torrents, setTorrents] = useState<TorrentEntry[]>(INITIAL_TORRENTS)
-  const [requests, setRequests] = useState<TorrentRequest[]>(INITIAL_REQUESTS)
+  const [torrents, setTorrents] = useState<TorrentEntry[]>(
+    () => loadLocalTorrents() ?? INITIAL_TORRENTS,
+  )
+  const [requests, setRequests] = useState<TorrentRequest[]>(() => {
+    const upvoted = loadUpvotedIds()
+    const base = loadLocalRequests() ?? INITIAL_REQUESTS
+    return base.map((r) => ({ ...r, upvoted: upvoted.has(r.id) || r.upvoted }))
+  })
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>('local')
   const [activeView, setActiveView] = useState<NavView>('browse')
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
   const [searchQuery, setSearchQuery] = useState('')
@@ -43,6 +66,32 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const lastOpenerRef = useRef<HTMLElement | null>(null)
   const toastTimerRef = useRef<number | null>(null)
+  const backendConnectedRef = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const health = await checkApiHealth()
+      if (cancelled || !health.connected) return
+      backendConnectedRef.current = true
+      setBackendStatus(health.storage)
+      try {
+        const [remoteTorrents, remoteRequests] = await Promise.all([
+          fetchTorrents(),
+          fetchRequests(),
+        ])
+        if (cancelled) return
+        const upvoted = loadUpvotedIds()
+        setTorrents(remoteTorrents)
+        setRequests(remoteRequests.map((r) => ({ ...r, upvoted: upvoted.has(r.id) })))
+      } catch {
+        // Keep fallback state if hydration fails
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     if (theme === 'light') {
@@ -153,9 +202,24 @@ export default function App() {
   )
 
   const handleAddComment = useCallback(
-    (torrentId: string, author: string, body: string) => {
-      setTorrents((prev) =>
-        prev.map((t) =>
+    async (torrentId: string, author: string, body: string) => {
+      if (backendConnectedRef.current) {
+        try {
+          const saved = await addCommentApi(torrentId, author, body)
+          setTorrents((prev) =>
+            prev.map((t) =>
+              t.id === torrentId ? { ...t, comments: [...t.comments, saved] } : t,
+            ),
+          )
+          return
+        } catch {
+          notify('Failed to save comment to API')
+          return
+        }
+      }
+
+      setTorrents((prev) => {
+        const next = prev.map((t) =>
           t.id === torrentId
             ? {
                 ...t,
@@ -164,50 +228,106 @@ export default function App() {
                   {
                     id: `c-${Date.now()}`,
                     author,
-                    trust: 'Member',
+                    trust: 'Member' as const,
                     postedAt: 'Just now',
                     body,
                   },
                 ],
               }
             : t,
-        ),
-      )
+        )
+        saveLocalTorrents(next)
+        return next
+      })
     },
-    [],
+    [notify],
   )
 
   const handlePublishTorrent = useCallback(
-    (entry: TorrentEntry) => {
-      setTorrents((prev) => [entry, ...prev])
+    async (entry: TorrentEntry) => {
+      let published = entry
+      if (backendConnectedRef.current) {
+        try {
+          published = await createTorrentApi({
+            title: entry.title,
+            category: entry.category,
+            sizeBytes: entry.sizeBytes,
+            sizeLabel: entry.sizeLabel,
+            subtags: entry.subtags,
+            freeleech: entry.freeleech,
+            uploader: entry.uploader,
+            infoHash: entry.infoHash,
+            license: entry.license,
+            description: entry.description,
+            files: entry.files,
+          })
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to publish to API')
+          return
+        }
+      }
+
+      setTorrents((prev) => {
+        const next = [published, ...prev]
+        if (!backendConnectedRef.current) saveLocalTorrents(next)
+        return next
+      })
       setSelectedCategory('All')
       setStatusFilter('all')
       setSearchQuery('')
       setSortBy('newest')
       setActiveView('browse')
-      setActiveTorrentId(entry.id)
-      notify('Published torrent to directory')
+      setActiveTorrentId(published.id)
+      notify(
+        backendConnectedRef.current
+          ? 'Published torrent to backend API'
+          : 'Saved torrent locally in browser',
+      )
     },
     [notify],
   )
 
-  const handleToggleRequestVote = useCallback((id: string) => {
-    setRequests((prev) =>
-      prev.map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              upvoted: !r.upvoted,
-              votes: r.upvoted ? r.votes - 1 : r.votes + 1,
-            }
-          : r,
-      ),
-    )
-  }, [])
+  const handleToggleRequestVote = useCallback(
+    async (id: string) => {
+      const current = requests.find((r) => r.id === id)
+      if (!current) return
+      const nextUpvoted = !current.upvoted
+      const delta = nextUpvoted ? 1 : -1
+
+      const upvotedIds = loadUpvotedIds()
+      if (nextUpvoted) upvotedIds.add(id)
+      else upvotedIds.delete(id)
+      saveUpvotedIds(upvotedIds)
+
+      setRequests((prev) => {
+        const next = prev.map((r) =>
+          r.id === id
+            ? { ...r, upvoted: nextUpvoted, votes: Math.max(0, r.votes + delta) }
+            : r,
+        )
+        if (!backendConnectedRef.current) saveLocalRequests(next)
+        return next
+      })
+
+      if (backendConnectedRef.current) {
+        try {
+          const updated = await voteRequestApi(id, delta)
+          setRequests((prev) =>
+            prev.map((r) =>
+              r.id === id ? { ...updated, upvoted: nextUpvoted } : r,
+            ),
+          )
+        } catch {
+          notify('Unable to sync vote with API')
+        }
+      }
+    },
+    [requests, notify],
+  )
 
   const handleCreateRequest = useCallback(
-    (data: Omit<TorrentRequest, 'id' | 'votes' | 'requestedAt' | 'status'>) => {
-      const next: TorrentRequest = {
+    async (data: Omit<TorrentRequest, 'id' | 'votes' | 'requestedAt' | 'status'>) => {
+      let created: TorrentRequest = {
         ...data,
         id: `req-${Date.now()}`,
         votes: 1,
@@ -215,8 +335,37 @@ export default function App() {
         requestedAt: 'Just now',
         status: 'Open',
       }
-      setRequests((prev) => [next, ...prev])
-      notify('Request submitted to community queue')
+
+      if (backendConnectedRef.current) {
+        try {
+          const saved = await createRequestApi({
+            title: data.title,
+            category: data.category,
+            requestedBy: data.requestedBy,
+            notes: data.notes,
+            bountyLabel: data.bountyLabel,
+          })
+          created = { ...saved, upvoted: true }
+        } catch {
+          notify('Failed to submit request to API')
+          return
+        }
+      }
+
+      const upvotedIds = loadUpvotedIds()
+      upvotedIds.add(created.id)
+      saveUpvotedIds(upvotedIds)
+
+      setRequests((prev) => {
+        const next = [created, ...prev]
+        if (!backendConnectedRef.current) saveLocalRequests(next)
+        return next
+      })
+      notify(
+        backendConnectedRef.current
+          ? 'Request saved to backend API'
+          : 'Request saved locally in browser',
+      )
     },
     [notify],
   )
@@ -271,6 +420,7 @@ export default function App() {
         selectedCategory={selectedCategory}
         categoryCounts={categoryCounts}
         totalCount={torrents.length}
+        backendStatus={backendStatus}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         onSelectView={handleSelectView}

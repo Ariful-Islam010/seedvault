@@ -1,0 +1,24 @@
+{
+  "name": "seedvault-api",
+  "private": true,
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/localServer.ts",
+    "start": "node dist/localServer.js"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.6.0",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

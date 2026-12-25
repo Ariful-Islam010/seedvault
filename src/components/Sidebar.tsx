@@ -10,12 +10,14 @@ import {
 import type { Category, NavView } from '../types'
 import { CATEGORIES } from '../data/torrents'
 import { CATEGORY_META } from '../utils/format'
+import type { BackendStatus } from '../utils/api'
 
 interface SidebarProps {
   activeView: NavView
   selectedCategory: Category | 'All'
   categoryCounts: Record<Category, number>
   totalCount: number
+  backendStatus: BackendStatus
   mobileOpen: boolean
   onCloseMobile: () => void
   onSelectView: (view: NavView) => void
@@ -56,11 +58,22 @@ function SidebarContent({
   selectedCategory,
   categoryCounts,
   totalCount,
+  backendStatus,
   onSelectView,
   onSelectCategory,
   onCloseMobile,
   showCloseButton,
 }: Omit<SidebarProps, 'mobileOpen'> & { showCloseButton?: boolean }) {
+  const backendLabel =
+    backendStatus === 'postgres'
+      ? 'API · Postgres'
+      : backendStatus === 'file'
+        ? 'API · Local DB'
+        : backendStatus === 'memory'
+          ? 'API · Memory'
+          : 'Static · Local'
+  const isApiLive = backendStatus !== 'local'
+
   return (
     <div className="flex h-full flex-col bg-[var(--bg-deep)] text-[var(--text-primary)]">
       {/* Brand Header */}
@@ -200,18 +213,23 @@ function SidebarContent({
         </div>
       </nav>
 
-      {/* Quiet Tracker Status Footer */}
+      {/* Quiet Tracker & Backend Status Footer */}
       <div className="shrink-0 border-t border-[var(--border-hairline)] p-4">
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3">
-          <div className="flex items-center justify-between text-[12px]">
+          <div className="flex items-center justify-between gap-2 text-[12px]">
             <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
               <span
-                className="h-2 w-2 rounded-full bg-[var(--seeders)]"
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: isApiLive ? 'var(--seeders)' : 'var(--accent)',
+                }}
                 aria-hidden="true"
               />
-              Tracker online
+              {backendLabel}
             </span>
-            <span className="font-mono text-[var(--text-muted)]">99.98%</span>
+            <span className="font-mono text-[var(--text-muted)]">
+              {isApiLive ? 'Online' : 'Offline'}
+            </span>
           </div>
           <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-[var(--border-hairline)] pt-2.5 text-[12px]">
             <div>
