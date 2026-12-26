@@ -91,15 +91,10 @@ jobs:
               | unique | .[]' 2>/dev/null || true)
             echo "Policy-allowed regions: ${POLICY_REGIONS:-none detected}"
 
-            RAW_CANDIDATES="$POLICY_REGIONS malaysiawest indonesiacentral japanwest koreacentral australiaeast eastus2 centralus westus3 swedencentral polandcentral spaincentral italynorth francecentral uksouth northeurope westeurope"
-            CANDIDATE_REGIONS=""
-            for R in $RAW_CANDIDATES; do
-              case " $CANDIDATE_REGIONS " in
-                *" $R "*) ;;
-                *) CANDIDATE_REGIONS="$CANDIDATE_REGIONS $R" ;;
-              esac
-            done
+            echo "Registering Microsoft.DocumentDB provider..."
+            az provider register --namespace Microsoft.DocumentDB --wait || true
 
+            CANDIDATE_REGIONS="${POLICY_REGIONS:-eastasia southeastasia indonesiacentral malaysiawest uaenorth}"
             COSMOS_ACC="seedvault-cosmos-048b"
             CREATED="false"
             for REGION in $CANDIDATE_REGIONS; do
