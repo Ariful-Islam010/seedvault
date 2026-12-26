@@ -86,9 +86,23 @@ jobs:
           # Provision Azure Cosmos DB Always Free Tier (1000 RU/s & 25 GB free forever)
           COSMOS_ACC=$(az cosmosdb list --resource-group "$RG" --query "[0].name" -o tsv || true)
           if [ -z "$COSMOS_ACC" ]; then
+            POLICY_REGIONS=$(az policy assignment list --output json 2>/dev/null | jq -r '
+              [.. | objects | .listOfAllowedLocations?.value? // empty | .[]]
+              | unique | .[]' 2>/dev/null || true)
+            echo "Policy-allowed regions: ${POLICY_REGIONS:-none detected}"
+
+            RAW_CANDIDATES="$POLICY_REGIONS malaysiawest indonesiacentral japanwest koreacentral australiaeast eastus2 centralus westus3 swedencentral polandcentral spaincentral italynorth francecentral uksouth northeurope westeurope"
+            CANDIDATE_REGIONS=""
+            for R in $RAW_CANDIDATES; do
+              case " $CANDIDATE_REGIONS " in
+                *" $R "*) ;;
+                *) CANDIDATE_REGIONS="$CANDIDATE_REGIONS $R" ;;
+              esac
+            done
+
             COSMOS_ACC="seedvault-cosmos-048b"
             CREATED="false"
-            for REGION in eastasia southeastasia centralindia eastus westus2; do
+            for REGION in $CANDIDATE_REGIONS; do
               echo "Attempting Cosmos DB Free Tier in $REGION..."
               if az cosmosdb create \
                 --name "$COSMOS_ACC" \
