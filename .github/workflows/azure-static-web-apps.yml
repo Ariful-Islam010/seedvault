@@ -84,34 +84,39 @@ jobs:
           fi
 
           # Provision Azure Cosmos DB Always Free Tier (1000 RU/s & 25 GB free forever)
-          COSMOS_ACC=$(az cosmosdb list --resource-group "$RG" --query "[0].name" -o tsv || true)
+          COSMOS_ACC=$(az cosmosdb list --resource-group "$RG" --query "[?provisioningState=='Succeeded'] | [0].name" -o tsv || true)
           if [ -z "$COSMOS_ACC" ]; then
-            POLICY_REGIONS=$(az policy assignment list --output json 2>/dev/null | jq -r '
-              [.. | objects | .listOfAllowedLocations?.value? // empty | .[]]
-              | unique | .[]' 2>/dev/null || true)
-            echo "Policy-allowed regions: ${POLICY_REGIONS:-none detected}"
-
             echo "Registering Microsoft.DocumentDB provider..."
             az provider register --namespace Microsoft.DocumentDB --wait || true
 
-            CANDIDATE_REGIONS="${POLICY_REGIONS:-eastasia southeastasia indonesiacentral malaysiawest uaenorth}"
-            COSMOS_ACC="seedvault-cosmos-048b"
+            # Clean up any failed partial Cosmos DB accounts left from earlier attempts
+            FAILED_ACCS=$(az cosmosdb list --resource-group "$RG" --query "[?provisioningState!='Succeeded'].name" -o tsv || true)
+            for FACC in $FAILED_ACCS; do
+              echo "Deleting failed partial Cosmos DB account: $FACC"
+              az cosmosdb delete --name "$FACC" --resource-group "$RG" --yes --output none || true
+            done
+
+            # Try allowed student regions (less congested regions first, eastasia last)
+            CANDIDATE_REGIONS="indonesiacentral malaysiawest uaenorth indiasouthcentral eastasia"
             CREATED="false"
             for REGION in $CANDIDATE_REGIONS; do
-              echo "Attempting Cosmos DB Free Tier in $REGION..."
+              TRY_ACC="seedvault-db-${REGION}"
+              echo "Attempting Cosmos DB Free Tier account $TRY_ACC in $REGION..."
               if az cosmosdb create \
-                --name "$COSMOS_ACC" \
+                --name "$TRY_ACC" \
                 --resource-group "$RG" \
                 --locations regionName="$REGION" failoverPriority=0 \
                 --enable-free-tier true \
                 --default-consistency-level Session \
                 --output none 2>/tmp/cosmos_err.log; then
+                COSMOS_ACC="$TRY_ACC"
                 echo "Created Cosmos DB Free Tier account $COSMOS_ACC in $REGION"
                 CREATED="true"
                 break
               else
                 echo "Region $REGION unavailable:"
                 cat /tmp/cosmos_err.log | head -n 10
+                az cosmosdb delete --name "$TRY_ACC" --resource-group "$RG" --yes --output none 2>/dev/null || true
               fi
             done
             if [ "$CREATED" != "true" ]; then
@@ -119,7 +124,7 @@ jobs:
               COSMOS_ACC=""
             fi
           else
-            echo "Found existing Cosmos DB account: $COSMOS_ACC"
+            echo "Found existing healthy Cosmos DB account: $COSMOS_ACC"
           fi
 
           if [ -n "$COSMOS_ACC" ]; then
@@ -186,7 +191,6 @@ jobs:
           api_location: api
           output_location: ""
           skip_app_build: true
-          skip_api_build: true
 
   close_pull_request_job:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
