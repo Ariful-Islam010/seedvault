@@ -84,16 +84,35 @@ jobs:
           fi
 
           # Provision Azure Cosmos DB Always Free Tier (1000 RU/s & 25 GB free forever)
+          echo "Checking existing Cosmos DB accounts in subscription..."
+          az cosmosdb list --query "[].{name:name,rg:resourceGroup,location:location,state:provisioningState,free:enableFreeTier}" -o table || true
+
           COSMOS_ACC=$(az cosmosdb list --resource-group "$RG" --query "[?provisioningState=='Succeeded'] | [0].name" -o tsv || true)
           if [ -z "$COSMOS_ACC" ]; then
             echo "Registering Microsoft.DocumentDB provider..."
             az provider register --namespace Microsoft.DocumentDB --wait || true
 
-            # Clean up any failed partial Cosmos DB accounts left from earlier attempts
+            # Explicitly remove failed stub(s) in this RG and wait until fully deleted so Free Tier slot is freed
+            if az cosmosdb show --name seedvault-cosmos-048b --resource-group "$RG" --output none 2>/dev/null; then
+              ST=$(az cosmosdb show --name seedvault-cosmos-048b --resource-group "$RG" --query "provisioningState" -o tsv)
+              if [ "$ST" != "Succeeded" ]; then
+                echo "Deleting failed stub seedvault-cosmos-048b (state=$ST)..."
+                az cosmosdb delete --name seedvault-cosmos-048b --resource-group "$RG" --yes --output none || true
+              fi
+            fi
+
             FAILED_ACCS=$(az cosmosdb list --resource-group "$RG" --query "[?provisioningState!='Succeeded'].name" -o tsv || true)
             for FACC in $FAILED_ACCS; do
               echo "Deleting failed partial Cosmos DB account: $FACC"
               az cosmosdb delete --name "$FACC" --resource-group "$RG" --yes --output none || true
+            done
+
+            # Wait up to 90s for any deleting seedvault-* account to clear
+            for i in $(seq 1 9); do
+              LEFT=$(az cosmosdb list --resource-group "$RG" --query "[?provisioningState!='Succeeded'].name" -o tsv || true)
+              if [ -z "$LEFT" ]; then break; fi
+              echo "Waiting for deletion to finish: $LEFT ($i/9)..."
+              sleep 10
             done
 
             # Try allowed student regions (less congested regions first, eastasia last)
