@@ -13,6 +13,7 @@ interface TopBarProps {
   mobileNavOpen: boolean
   onOpenMobileNav: () => void
   onOpenUpload: () => void
+  menuButtonRef?: React.RefObject<HTMLButtonElement | null>
 }
 
 export function TopBar({
@@ -25,6 +26,7 @@ export function TopBar({
   mobileNavOpen,
   onOpenMobileNav,
   onOpenUpload,
+  menuButtonRef,
 }: TopBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -46,8 +48,9 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-20 flex h-[60px] items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-page)]/95 px-4 backdrop-blur-sm sm:gap-3 lg:px-6">
-      {/* Mobile menu button */}
+      {/* Mobile menu button — exact same height as adjacent controls */}
       <button
+        ref={menuButtonRef}
         type="button"
         onClick={onOpenMobileNav}
         aria-expanded={mobileNavOpen}
@@ -74,8 +77,8 @@ export function TopBar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search"
             aria-label="Search torrents"
-            className={`ui-interactive h-10 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] pl-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px] ${
-              searchQuery ? 'pr-9' : 'pr-3 sm:pr-10'
+            className={`ui-interactive h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] pl-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] hover:border-[var(--border-strong)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px] lg:h-10 ${
+              searchQuery ? 'pr-10' : 'pr-3 sm:pr-10'
             }`}
           />
           {searchQuery ? (
@@ -83,7 +86,7 @@ export function TopBar({
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Clear search"
-              className="ui-interactive absolute right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="ui-interactive absolute right-1.5 inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               <X size={14} strokeWidth={1.5} />
             </button>
@@ -104,7 +107,7 @@ export function TopBar({
           id="topbar-category"
           value={selectedCategory}
           onChange={(e) => onCategoryChange(e.target.value as Category | 'All')}
-          className="ui-interactive hidden h-10 shrink-0 cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[14px] text-[var(--text-primary)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none sm:block"
+          className="ui-interactive hidden h-11 shrink-0 cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[14px] text-[var(--text-primary)] hover:border-[var(--border-strong)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:block lg:h-10"
         >
           <option value="All">All categories</option>
           {CATEGORIES.map((cat) => (
@@ -122,7 +125,7 @@ export function TopBar({
           onClick={onToggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-          className="ui-interactive inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          className="ui-interactive inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10"
         >
           {theme === 'dark' ? (
             <Sun size={16} strokeWidth={1.5} />
@@ -134,7 +137,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenUpload}
-          className="ui-interactive hidden h-10 items-center gap-2 rounded-lg bg-[var(--accent)] px-3.5 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] sm:inline-flex"
+          className="ui-interactive hidden h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-3.5 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] sm:inline-flex lg:h-10"
         >
           <Upload size={16} strokeWidth={1.75} />
           <span>Upload</span>

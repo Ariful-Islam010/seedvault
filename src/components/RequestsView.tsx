@@ -1,22 +1,24 @@
 import { useState } from 'react'
-import { ArrowBigUp, CheckCircle2, Plus } from 'lucide-react'
+import { ArrowBigUp, CheckCircle2, Loader2, Plus, X } from 'lucide-react'
 import type { Category, TorrentRequest } from '../types'
 import { CATEGORIES } from '../data/torrents'
 import { CATEGORY_META, formatRelativeTime } from '../utils/format'
 
 interface RequestsViewProps {
   requests: TorrentRequest[]
+  isLoading: boolean
   onToggleVote: (id: string) => void
   onCreateRequest: (req: {
     title: string
     category: Category
     requestedBy?: string
     notes?: string
-  }) => Promise<void>
+  }) => Promise<boolean>
 }
 
 export function RequestsView({
   requests,
+  isLoading,
   onToggleVote,
   onCreateRequest,
 }: RequestsViewProps) {
@@ -26,6 +28,7 @@ export function RequestsView({
   const [notes, setNotes] = useState('')
   const [requestedBy, setRequestedBy] = useState('')
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,17 +36,24 @@ export function RequestsView({
       setError('Enter the release title you are requesting.')
       return
     }
-    await onCreateRequest({
-      title: title.trim(),
-      category,
-      notes: notes.trim(),
-      requestedBy: requestedBy.trim() || 'anonymous',
-    })
-    setTitle('')
-    setNotes('')
-    setRequestedBy('')
     setError('')
-    setFormOpen(false)
+    setSubmitting(true)
+    try {
+      const ok = await onCreateRequest({
+        title: title.trim(),
+        category,
+        notes: notes.trim(),
+        requestedBy: requestedBy.trim() || 'anonymous',
+      })
+      if (ok) {
+        setTitle('')
+        setNotes('')
+        setRequestedBy('')
+        setFormOpen(false)
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -60,20 +70,37 @@ export function RequestsView({
 
         <button
           type="button"
-          onClick={() => setFormOpen((v) => !v)}
-          className="ui-interactive inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)]"
+          onClick={() => {
+            setFormOpen((v) => !v)
+            setError('')
+          }}
+          className={`ui-interactive inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-[14px] font-medium ${
+            formOpen
+              ? 'border border-[var(--border-strong)] bg-[var(--bg-raised)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+              : 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]'
+          }`}
         >
-          <Plus size={16} strokeWidth={1.8} />
-          <span>{formOpen ? 'Cancel' : 'Submit request'}</span>
+          {formOpen ? (
+            <>
+              <X size={16} strokeWidth={1.8} />
+              <span>Cancel</span>
+            </>
+          ) : (
+            <>
+              <Plus size={16} strokeWidth={1.8} />
+              <span>Submit request</span>
+            </>
+          )}
         </button>
       </div>
 
       {formOpen && (
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="anim-rise-in space-y-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-4 sm:p-5"
         >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="req-title"
@@ -85,14 +112,24 @@ export function RequestsView({
                 id="req-title"
                 type="text"
                 value={title}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'req-title-error' : undefined}
                 onChange={(e) => {
                   setTitle(e.target.value)
                   if (error) setError('')
                 }}
-                placeholder="e.g. Arch Linux 2026.12 Official ISO"
-                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                placeholder="e.g. Arch Linux ISO"
+                className={`h-11 w-full rounded-lg border bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 sm:text-[14px] ${
+                  error
+                    ? 'border-[var(--leechers)] focus-visible:border-[var(--leechers)] focus-visible:ring-[var(--leechers)]/30'
+                    : 'border-[var(--border-hairline)] focus-visible:border-[var(--accent)] focus-visible:ring-[var(--accent)]/35'
+                }`}
               />
-              {error && <p className="mt-1 text-[12px] text-[var(--leechers)]">{error}</p>}
+              {error && (
+                <p id="req-title-error" className="mt-1 text-[12px] text-[var(--leechers)]">
+                  {error}
+                </p>
+              )}
             </div>
 
             <div>
@@ -106,7 +143,7 @@ export function RequestsView({
                 id="req-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as Category)}
-                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -130,8 +167,8 @@ export function RequestsView({
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Official link or checksum notes"
-                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                placeholder="Official link or checksum"
+                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
               />
             </div>
 
@@ -148,7 +185,7 @@ export function RequestsView({
                 value={requestedBy}
                 onChange={(e) => setRequestedBy(e.target.value)}
                 placeholder="anonymous"
-                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
               />
             </div>
           </div>
@@ -156,15 +193,40 @@ export function RequestsView({
           <div className="flex justify-end">
             <button
               type="submit"
-              className="ui-interactive inline-flex h-11 w-full items-center justify-center rounded-lg bg-[var(--accent)] px-5 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] sm:w-auto"
+              disabled={submitting}
+              className="ui-interactive inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
-              Publish request
+              {submitting ? (
+                <>
+                  <Loader2 size={15} className="shrink-0 animate-spin" />
+                  <span>Publishing…</span>
+                </>
+              ) : (
+                <span>Publish request</span>
+              )}
             </button>
           </div>
         </form>
       )}
 
-      {requests.length === 0 ? (
+      {isLoading ? (
+        <div
+          aria-busy="true"
+          aria-label="Loading requests"
+          className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)]"
+        >
+          {[0, 1].map((n) => (
+            <div key={n} className="flex items-start gap-3 p-4">
+              <div className="h-14 w-14 shrink-0 rounded-lg bg-[var(--bg-raised)]" />
+              <div className="flex-1 space-y-2 pt-1">
+                <div className="h-3 w-24 rounded bg-[var(--bg-raised)]" />
+                <div className="h-4 w-2/3 rounded bg-[var(--bg-raised)]" />
+                <div className="h-3 w-1/3 rounded bg-[var(--bg-raised)]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : requests.length === 0 ? (
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-6 py-12 text-center">
           <p className="text-[15px] font-medium text-[var(--text-primary)]">
             No requests yet

@@ -23,6 +23,7 @@ import {
   getHealthPercent,
 } from '../utils/format'
 import { getDownloadUrl } from '../utils/api'
+import type { ToastTone } from './Toast'
 
 interface TorrentDetailDrawerProps {
   torrent: TorrentEntry | null
@@ -31,10 +32,11 @@ interface TorrentDetailDrawerProps {
   onClose: () => void
   onCopyMagnet: (torrent: TorrentEntry) => void
   onOpenMagnet: (torrent: TorrentEntry) => void
+  onDownloadTorrent: (torrent: TorrentEntry) => void
   onScrape: (torrentId: string) => Promise<void>
   onDelete: (torrentId: string) => Promise<void>
-  onAddComment: (torrentId: string, author: string, body: string) => Promise<void>
-  onNotify: (message: string) => void
+  onAddComment: (torrentId: string, author: string, body: string) => Promise<boolean>
+  onNotify: (message: string, tone?: ToastTone) => void
 }
 
 type DrawerTab = 'overview' | 'trackers' | 'comments'
@@ -46,6 +48,7 @@ export function TorrentDetailDrawer({
   onClose,
   onCopyMagnet,
   onOpenMagnet,
+  onDownloadTorrent,
   onScrape,
   onDelete,
   onAddComment,
@@ -55,10 +58,12 @@ export function TorrentDetailDrawer({
   const [hashCopied, setHashCopied] = useState(false)
   const [magnetCopied, setMagnetCopied] = useState(false)
   const [scraping, setScraping] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [commentAuthor, setCommentAuthor] = useState('')
   const [commentBody, setCommentBody] = useState('')
   const [commentError, setCommentError] = useState('')
+  const [commentSubmitting, setCommentSubmitting] = useState(false)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
 
@@ -67,7 +72,9 @@ export function TorrentDetailDrawer({
     setHashCopied(false)
     setMagnetCopied(false)
     setCommentError('')
+    setCommentSubmitting(false)
     setScraping(false)
+    setConfirmingDelete(false)
     setDeleting(false)
   }, [torrent?.id])
 
@@ -124,8 +131,10 @@ export function TorrentDetailDrawer({
     const ok = await copyToClipboard(torrent.infoHash)
     if (ok) {
       setHashCopied(true)
-      onNotify('SHA-1 infohash copied')
+      onNotify('SHA-1 infohash copied', 'success')
       setTimeout(() => setHashCopied(false), 1800)
+    } else {
+      onNotify('Unable to copy infohash', 'error')
     }
   }
 
@@ -137,7 +146,7 @@ export function TorrentDetailDrawer({
 
   const handleScrapeClick = async () => {
     if (!apiConnected) {
-      onNotify('Live tracker scraping requires the Azure API backend')
+      onNotify('Live tracker scraping requires the Azure API backend', 'info')
       return
     }
     setScraping(true)
@@ -148,13 +157,13 @@ export function TorrentDetailDrawer({
     }
   }
 
-  const handleDeleteClick = async () => {
-    if (!window.confirm(`Delete "${torrent.title}" from SeedVault?`)) return
+  const handleConfirmDelete = async () => {
     setDeleting(true)
     try {
       await onDelete(torrent.id)
     } finally {
       setDeleting(false)
+      setConfirmingDelete(false)
     }
   }
 
@@ -164,15 +173,22 @@ export function TorrentDetailDrawer({
       setCommentError('Write a brief comment before posting.')
       return
     }
-    await onAddComment(
-      torrent.id,
-      commentAuthor.trim() || 'anonymous',
-      commentBody.trim(),
-    )
-    setCommentAuthor('')
-    setCommentBody('')
     setCommentError('')
-    onNotify('Comment posted')
+    setCommentSubmitting(true)
+    try {
+      const ok = await onAddComment(
+        torrent.id,
+        commentAuthor.trim() || 'anonymous',
+        commentBody.trim(),
+      )
+      if (ok) {
+        setCommentAuthor('')
+        setCommentBody('')
+        onNotify('Comment posted', 'success')
+      }
+    } finally {
+      setCommentSubmitting(false)
+    }
   }
 
   return (
@@ -237,13 +253,13 @@ export function TorrentDetailDrawer({
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
           {/* Live Swarm Panel */}
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
+            <div className="flex items-start justify-between gap-2 sm:items-center">
+              <div className="min-w-0">
                 <span className="text-[12px] font-medium text-[var(--text-secondary)]">
                   Live BitTorrent swarm
                 </span>
                 {torrent.lastScrapedIso && (
-                  <span className="ml-2 font-mono text-[11px] text-[var(--text-muted)]">
+                  <span className="mt-0.5 block font-mono text-[11px] text-[var(--text-muted)] sm:mt-0 sm:ml-2 sm:inline">
                     scraped {formatRelativeTime(torrent.lastScrapedIso)}
                   </span>
                 )}
@@ -252,12 +268,12 @@ export function TorrentDetailDrawer({
                 type="button"
                 disabled={scraping}
                 onClick={handleScrapeClick}
-                className="ui-interactive inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-50"
+                className="ui-interactive inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {scraping ? (
-                  <Loader2 size={13} className="animate-spin" />
+                  <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />
                 ) : (
-                  <RefreshCw size={13} strokeWidth={1.6} />
+                  <RefreshCw size={14} strokeWidth={1.6} className="shrink-0" aria-hidden="true" />
                 )}
                 <span>Refresh</span>
               </button>
@@ -305,15 +321,15 @@ export function TorrentDetailDrawer({
             </div>
           </div>
 
-          {/* Tabs */}
+          {/* Scrollable Tabs — never clip on 320px phones */}
           <div
             role="tablist"
             aria-label="Torrent details"
-            className="mt-5 flex border-b border-[var(--border-hairline)]"
+            className="mt-5 flex overflow-x-auto border-b border-[var(--border-hairline)]"
           >
             {(
               [
-                { id: 'overview', label: 'Overview & Files' },
+                { id: 'overview', label: 'Overview' },
                 { id: 'trackers', label: `Trackers (${torrent.trackers.length})` },
                 { id: 'comments', label: `Comments (${torrent.comments.length})` },
               ] as const
@@ -326,7 +342,7 @@ export function TorrentDetailDrawer({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`ui-interactive -mb-px border-b-2 px-3 py-2.5 text-[13px] font-medium whitespace-nowrap ${
+                  className={`ui-interactive -mb-px shrink-0 border-b-2 px-3 py-2.5 text-[13px] font-medium whitespace-nowrap ${
                     active
                       ? 'border-[var(--accent)] text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
@@ -437,21 +453,46 @@ export function TorrentDetailDrawer({
                   </ul>
                 </div>
 
+                {/* Inline two-step delete confirmation (replaces window.confirm) */}
                 {canDelete && (
                   <div className="border-t border-[var(--border-hairline)] pt-4">
-                    <button
-                      type="button"
-                      disabled={deleting}
-                      onClick={handleDeleteClick}
-                      className="ui-interactive inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--leechers)]/40 bg-[var(--leechers-soft)] px-4 text-[13px] font-medium text-[var(--leechers)] disabled:opacity-50"
-                    >
-                      {deleting ? (
-                        <Loader2 size={15} className="animate-spin" />
-                      ) : (
+                    {confirmingDelete ? (
+                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--leechers)]/40 bg-[var(--leechers-soft)] p-3">
+                        <span className="mr-auto text-[13px] font-medium text-[var(--text-primary)]">
+                          Permanently delete this upload?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() => setConfirmingDelete(false)}
+                          className="ui-interactive inline-flex h-9 items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-[13px] font-medium text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={handleConfirmDelete}
+                          className="ui-interactive inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--leechers)] px-3 text-[13px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {deleting ? (
+                            <Loader2 size={14} className="shrink-0 animate-spin" />
+                          ) : (
+                            <Trash2 size={14} strokeWidth={1.6} className="shrink-0" />
+                          )}
+                          <span>{deleting ? 'Deleting…' : 'Confirm delete'}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(true)}
+                        className="ui-interactive inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--leechers)]/40 bg-[var(--leechers-soft)] px-4 text-[13px] font-medium text-[var(--leechers)] hover:border-[var(--leechers)]"
+                      >
                         <Trash2 size={15} strokeWidth={1.5} />
-                      )}
-                      <span>Delete upload</span>
-                    </button>
+                        <span>Delete upload</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -534,6 +575,7 @@ export function TorrentDetailDrawer({
 
                 <form
                   onSubmit={handleSubmitComment}
+                  noValidate
                   className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4"
                 >
                   <div>
@@ -549,7 +591,7 @@ export function TorrentDetailDrawer({
                       value={commentAuthor}
                       onChange={(e) => setCommentAuthor(e.target.value)}
                       placeholder="anonymous"
-                      className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                      className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
                     />
                   </div>
                   <div>
@@ -563,22 +605,38 @@ export function TorrentDetailDrawer({
                       id="comment-body"
                       rows={3}
                       value={commentBody}
+                      aria-invalid={Boolean(commentError)}
+                      aria-describedby={commentError ? 'comment-body-error' : undefined}
                       onChange={(e) => {
                         setCommentBody(e.target.value)
                         if (commentError) setCommentError('')
                       }}
-                      placeholder="Share verification status or download feedback"
-                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                      placeholder="Share verification status or feedback"
+                      className={`w-full rounded-lg border bg-[var(--bg-raised)] p-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 sm:text-[14px] ${
+                        commentError
+                          ? 'border-[var(--leechers)] focus-visible:border-[var(--leechers)] focus-visible:ring-[var(--leechers)]/30'
+                          : 'border-[var(--border-hairline)] focus-visible:border-[var(--accent)] focus-visible:ring-[var(--accent)]/35'
+                      }`}
                     />
                     {commentError && (
-                      <p className="mt-1 text-[12px] text-[var(--leechers)]">{commentError}</p>
+                      <p id="comment-body-error" className="mt-1 text-[12px] text-[var(--leechers)]">
+                        {commentError}
+                      </p>
                     )}
                   </div>
                   <button
                     type="submit"
-                    className="ui-interactive inline-flex h-10 w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] sm:w-auto"
+                    disabled={commentSubmitting}
+                    className="ui-interactive inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                   >
-                    Post comment
+                    {commentSubmitting ? (
+                      <>
+                        <Loader2 size={14} className="shrink-0 animate-spin" />
+                        <span>Posting…</span>
+                      </>
+                    ) : (
+                      <span>Post comment</span>
+                    )}
                   </button>
                 </form>
               </div>
@@ -586,7 +644,7 @@ export function TorrentDetailDrawer({
           </div>
         </div>
 
-        {/* Sticky Footer Action Bar */}
+        {/* Sticky Footer Action Bar — explicit shrink-0 height on mobile */}
         <div
           className="flex shrink-0 flex-col gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-deep)] px-4 py-3 sm:flex-row sm:px-6"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
@@ -594,9 +652,9 @@ export function TorrentDetailDrawer({
           <a
             href={torrent.magnetUri}
             onClick={() => onOpenMagnet(torrent)}
-            className="ui-interactive inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)]"
+            className="ui-interactive inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] sm:flex-1"
           >
-            <ExternalLink size={16} strokeWidth={1.7} />
+            <ExternalLink size={16} strokeWidth={1.7} className="shrink-0" />
             <span>Open Magnet</span>
           </a>
 
@@ -606,9 +664,10 @@ export function TorrentDetailDrawer({
               download
               target={apiConnected ? undefined : '_blank'}
               rel={apiConnected ? undefined : 'noopener noreferrer'}
-              className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              onClick={() => onDownloadTorrent(torrent)}
+              className="ui-interactive inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <Download size={16} strokeWidth={1.5} />
+              <Download size={16} strokeWidth={1.5} className="shrink-0" />
               <span>.torrent</span>
             </a>
           )}
@@ -616,16 +675,16 @@ export function TorrentDetailDrawer({
           <button
             type="button"
             onClick={handleCopyMagnetClick}
-            className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 text-[14px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="ui-interactive inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 text-[14px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             {magnetCopied ? (
               <>
-                <Check size={16} strokeWidth={1.8} className="text-[var(--seeders)]" />
+                <Check size={16} strokeWidth={1.8} className="shrink-0 text-[var(--seeders)]" />
                 <span>Copied</span>
               </>
             ) : (
               <>
-                <Magnet size={16} strokeWidth={1.5} />
+                <Magnet size={16} strokeWidth={1.5} className="shrink-0" />
                 <span>Copy</span>
               </>
             )}

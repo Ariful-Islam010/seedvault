@@ -250,15 +250,40 @@ function SidebarContent({
 
 export function Sidebar(props: SidebarProps) {
   const { mobileOpen, onCloseMobile } = props
-  const closeRef = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!mobileOpen) return
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+
+    const closeBtn = drawerRef.current?.querySelector<HTMLElement>(
+      'button[aria-label="Close navigation"]',
+    )
+    closeBtn?.focus()
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseMobile()
+      if (e.key === 'Escape') {
+        onCloseMobile()
+        return
+      }
+      if (e.key === 'Tab' && drawerRef.current) {
+        const focusable = drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
     }
+
     window.addEventListener('keydown', onKeyDown)
     return () => {
       document.body.style.overflow = prevOverflow
@@ -286,7 +311,7 @@ export function Sidebar(props: SidebarProps) {
             aria-hidden="true"
           />
           <div
-            ref={closeRef}
+            ref={drawerRef}
             className="anim-drawer-left relative z-10 flex h-full w-[min(86vw,288px)] flex-col border-r border-[var(--border-hairline)] shadow-[var(--shadow-floating)]"
           >
             <SidebarContent {...props} showCloseButton />

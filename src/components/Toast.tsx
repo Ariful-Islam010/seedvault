@@ -1,27 +1,59 @@
-import { Check, X } from 'lucide-react'
+import { AlertCircle, Check, Info, X } from 'lucide-react'
+
+export type ToastTone = 'success' | 'error' | 'info'
+
+export interface ToastState {
+  message: string
+  tone: ToastTone
+}
 
 interface ToastProps {
-  message: string | null
+  toast: ToastState | null
   onDismiss: () => void
 }
 
-export function Toast({ message, onDismiss }: ToastProps) {
-  if (!message) return null
+export function Toast({ toast, onDismiss }: ToastProps) {
+  if (!toast) return null
+
+  const isError = toast.tone === 'error'
+  const isInfo = toast.tone === 'info'
 
   return (
     <div
-      role="status"
-      aria-live="polite"
-      className="anim-rise-in fixed right-4 bottom-20 left-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 py-3 text-[13px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-floating)] sm:left-auto sm:mx-0 lg:right-6 lg:bottom-6"
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      className={`anim-rise-in fixed top-[72px] right-4 left-4 z-[60] mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl border bg-[var(--bg-card)] px-4 py-3 text-[13px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-floating)] sm:left-auto sm:mx-0 lg:right-6 ${
+        isError
+          ? 'border-[var(--leechers)]/50'
+          : isInfo
+            ? 'border-[var(--accent)]/40'
+            : 'border-[var(--border-strong)]'
+      }`}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <Check
-          size={15}
-          strokeWidth={2}
-          className="shrink-0 text-[var(--seeders)]"
-          aria-hidden="true"
-        />
-        <span className="truncate">{message}</span>
+        {isError ? (
+          <AlertCircle
+            size={15}
+            strokeWidth={2}
+            className="shrink-0 text-[var(--leechers)]"
+            aria-hidden="true"
+          />
+        ) : isInfo ? (
+          <Info
+            size={15}
+            strokeWidth={2}
+            className="shrink-0 text-[var(--accent)]"
+            aria-hidden="true"
+          />
+        ) : (
+          <Check
+            size={15}
+            strokeWidth={2}
+            className="shrink-0 text-[var(--seeders)]"
+            aria-hidden="true"
+          />
+        )}
+        <span className="break-words">{toast.message}</span>
       </span>
       <button
         type="button"

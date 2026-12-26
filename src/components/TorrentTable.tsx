@@ -30,6 +30,7 @@ interface TorrentTableProps {
   onPageChange: (page: number) => void
   onSelectTorrent: (torrent: TorrentEntry, opener?: HTMLElement | null) => void
   onOpenMagnet: (torrent: TorrentEntry) => void
+  onDownloadTorrent: (torrent: TorrentEntry) => void
   onCopyMagnet: (torrent: TorrentEntry) => void
   onResetFilters: () => void
   heading: string
@@ -56,6 +57,7 @@ export function TorrentTable({
   onPageChange,
   onSelectTorrent,
   onOpenMagnet,
+  onDownloadTorrent,
   onCopyMagnet,
   onResetFilters,
   heading,
@@ -123,7 +125,7 @@ export function TorrentTable({
               id="sort-select"
               value={sortBy}
               onChange={(e) => onSortChange(e.target.value as SortKey)}
-              className="ui-interactive h-10 cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-[14px] text-[var(--text-primary)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none"
+              className="ui-interactive h-10 cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] pl-8 pr-3 text-[14px] text-[var(--text-primary)] hover:border-[var(--border-strong)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35"
             >
               <option value="seeders">Sort: Seeders</option>
               <option value="newest">Sort: Newest</option>
@@ -141,7 +143,7 @@ export function TorrentTable({
             No matching torrents found
           </p>
           <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-            Adjust your search query or filters, or upload a real `.torrent` file.
+            Adjust your search query or filters, or upload a real .torrent file.
           </p>
           <button
             type="button"
@@ -153,7 +155,7 @@ export function TorrentTable({
         </div>
       ) : (
         <>
-          {/* Desktop Table View (md+) */}
+          {/* Desktop & Tablet Table View (md+) — fits cleanly inside 768px with zero clipping */}
           <div className="hidden overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] md:block">
             <div
               className="table-scroll"
@@ -161,16 +163,16 @@ export function TorrentTable({
               role="region"
               aria-label="Torrent directory table"
             >
-              <table className="w-full min-w-[780px] border-collapse text-left text-[14px]">
+              <table className="w-full min-w-[640px] border-collapse text-left text-[14px]">
                 <thead>
                   <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-deep)]/60 text-[12px] font-medium text-[var(--text-muted)]">
                     <th className="py-3 pl-4 pr-3 font-medium">Name</th>
-                    <th className="w-[96px] px-3 py-3 text-right font-medium">Size</th>
-                    <th className="w-[72px] px-3 py-3 text-right font-medium">Seeders</th>
-                    <th className="w-[76px] px-3 py-3 text-right font-medium">Leechers</th>
-                    <th className="w-[84px] px-3 py-3 font-medium">Health</th>
-                    <th className="w-[88px] px-3 py-3 text-right font-medium">Added</th>
-                    <th className="w-[100px] py-3 pl-2 pr-4 text-right font-medium">Get</th>
+                    <th className="w-[88px] px-2.5 py-3 text-right font-medium">Size</th>
+                    <th className="w-[68px] px-2.5 py-3 text-right font-medium">Seeders</th>
+                    <th className="w-[72px] px-2.5 py-3 text-right font-medium">Leechers</th>
+                    <th className="hidden w-[92px] px-3 py-3 font-medium lg:table-cell">Health</th>
+                    <th className="w-[82px] px-2.5 py-3 text-right font-medium">Added</th>
+                    <th className="w-[92px] py-3 pl-2 pr-4 text-right font-medium">Get</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -182,7 +184,7 @@ export function TorrentTable({
                     return (
                       <tr
                         key={t.id}
-                        className={`ui-interactive group ${
+                        className={`transition-colors duration-150 ${
                           isSelected ? 'bg-[var(--bg-selected)]' : 'hover:bg-[var(--bg-hover)]'
                         }`}
                       >
@@ -191,7 +193,7 @@ export function TorrentTable({
                             <button
                               type="button"
                               onClick={(e) => onSelectTorrent(t, e.currentTarget)}
-                              className="inline-flex min-w-0 items-start gap-2 text-left text-[14px] font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
+                              className="inline-flex min-w-0 items-start gap-2 rounded-sm text-left text-[14px] font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
                             >
                               <span
                                 className="mt-[7px] h-2 w-2 shrink-0 rounded-full"
@@ -201,40 +203,40 @@ export function TorrentTable({
                               <span className="line-clamp-1 break-words">{t.title}</span>
                             </button>
 
-                            <div className="flex flex-wrap items-center gap-1.5 pl-4 text-[12px] text-[var(--text-muted)]">
-                              <span>{t.category}</span>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-[12px] text-[var(--text-muted)]">
+                              <span className="whitespace-nowrap">{t.category}</span>
                               {t.verified && (
                                 <span
-                                  className="inline-flex items-center gap-1 text-[var(--verified)]"
+                                  className="inline-flex items-center gap-1 whitespace-nowrap text-[var(--verified)]"
                                   title="Official release"
                                 >
                                   <ShieldCheck size={12} strokeWidth={1.7} aria-hidden="true" />
                                   <span>Official</span>
                                 </span>
                               )}
-                              <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
+                              <span className="whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
                                 {t.hasTorrentFile ? '.torrent' : 'Magnet'}
                               </span>
-                              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                              <span className="whitespace-nowrap font-mono text-[11px] text-[var(--text-muted)]">
                                 {t.downloads} dl
                               </span>
                             </div>
                           </div>
                         </td>
 
-                        <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-[13px] text-[var(--text-secondary)]">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-right font-mono text-[13px] text-[var(--text-secondary)]">
                           {t.sizeLabel}
                         </td>
 
-                        <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-[13px] font-medium text-[var(--seeders)]">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-right font-mono text-[13px] font-medium text-[var(--seeders)]">
                           {formatNumber(t.seeders)}
                         </td>
 
-                        <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-[13px] text-[var(--leechers)]">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-right font-mono text-[13px] text-[var(--leechers)]">
                           {formatNumber(t.leechers)}
                         </td>
 
-                        <td className="px-3 py-3">
+                        <td className="hidden px-3 py-3 lg:table-cell">
                           {health === null ? (
                             <span className="font-mono text-[12px] text-[var(--text-muted)]">—</span>
                           ) : (
@@ -263,7 +265,7 @@ export function TorrentTable({
                           )}
                         </td>
 
-                        <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-[12px] text-[var(--text-muted)]">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-right font-mono text-[12px] text-[var(--text-muted)]">
                           {formatRelativeTime(t.uploadedIso)}
                         </td>
 
@@ -275,6 +277,7 @@ export function TorrentTable({
                                 download
                                 target={apiConnected ? undefined : '_blank'}
                                 rel={apiConnected ? undefined : 'noopener noreferrer'}
+                                onClick={() => onDownloadTorrent(t)}
                                 aria-label={`Download .torrent for ${t.title}`}
                                 title="Download .torrent"
                                 className="ui-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:border-[var(--seeders)] hover:text-[var(--seeders)]"
@@ -341,7 +344,7 @@ export function TorrentTable({
                   <button
                     type="button"
                     onClick={(e) => onSelectTorrent(t, e.currentTarget)}
-                    className="mt-2 block w-full min-w-0 text-left text-[15px] leading-snug font-medium break-words text-[var(--text-primary)]"
+                    className="mt-2 block w-full min-w-0 rounded-sm text-left text-[15px] leading-snug font-medium break-words text-[var(--text-primary)]"
                   >
                     {t.title}
                   </button>
@@ -370,6 +373,7 @@ export function TorrentTable({
                         download
                         target={apiConnected ? undefined : '_blank'}
                         rel={apiConnected ? undefined : 'noopener noreferrer'}
+                        onClick={() => onDownloadTorrent(t)}
                         className="ui-interactive inline-flex h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-2 text-[13px] font-medium text-[var(--text-primary)]"
                       >
                         <Download size={14} strokeWidth={1.6} />

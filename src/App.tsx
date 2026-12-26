@@ -41,11 +41,45 @@ import { TorrentTable } from './components/TorrentTable'
 import { TorrentDetailDrawer } from './components/TorrentDetailDrawer'
 import { RequestsView } from './components/RequestsView'
 import { UploadView } from './components/UploadView'
-import { Toast } from './components/Toast'
+import { Toast, type ToastState, type ToastTone } from './components/Toast'
 
 const PAGE_SIZE = 12
+const VALID_VIEWS = new Set<NavView>(['browse', 'top', 'requests', 'upload'])
+const VALID_CATEGORIES = new Set<string>(CATEGORIES)
+
+interface RouteState {
+  view: NavView
+  category: Category | 'All'
+  torrentId: string | null
+}
+
+function readRouteFromUrl(): RouteState {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const rawView = params.get('view') as NavView | null
+    const view: NavView = rawView && VALID_VIEWS.has(rawView) ? rawView : 'browse'
+    const rawCat = params.get('category')
+    const category: Category | 'All' =
+      rawCat && VALID_CATEGORIES.has(rawCat) ? (rawCat as Category) : 'All'
+    const torrentId = params.get('torrent')?.trim() || null
+    return { view, category, torrentId }
+  } catch {
+    return { view: 'browse', category: 'All', torrentId: null }
+  }
+}
+
+function buildRouteUrl(state: RouteState): string {
+  const params = new URLSearchParams()
+  if (state.view !== 'browse') params.set('view', state.view)
+  if (state.category !== 'All') params.set('category', state.category)
+  if (state.torrentId) params.set('torrent', state.torrentId)
+  const qs = params.toString()
+  return `${window.location.pathname}${qs ? `?${qs}` : ''}`
+}
 
 export default function App() {
+  const initialRoute = useMemo(() => readRouteFromUrl(), [])
+
   const [torrents, setTorrents] = useState<TorrentEntry[]>(
     () => loadLocalTorrents() ?? REAL_FALLBACK_CATALOG,
   )
@@ -53,13 +87,19 @@ export default function App() {
     const upvoted = loadUpvotedIds()
     return loadLocalRequests().map((r) => ({ ...r, upvoted: upvoted.has(r.id) }))
   })
+  const [isLoadingRequests, setIsLoadingRequests] = useState(true)
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('local')
   const [apiConnected, setApiConnected] = useState(false)
   const [deleteTokens, setDeleteTokens] = useState<Record<string, string>>(() =>
     loadDeleteTokens(),
   )
-  const [activeView, setActiveView] = useState<NavView>('browse')
-  const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+  const [activeView, setActiveView] = useState<NavView>(initialRoute.view)
+  const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>(
+    initialRoute.category,
+  )
+  const [activeTorrentId, setActiveTorrentId] = useState<string | null>(
+    initialRoute.torrentId,
+  )
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [sortBy, setSortBy] = useState<SortKey>('seeders')
@@ -72,21 +112,58 @@ export default function App() {
     }
   })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [activeTorrentId, setActiveTorrentId] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<ToastState | null>(null)
+
   const lastOpenerRef = useRef<HTMLElement | null>(null)
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const backendConnectedRef = useRef(false)
+  const isPoppingRef = useRef(false)
 
+  // Push browser history entries cleanly on route state changes
+  const pushRoute = useCallback((next: RouteState) => {
+    const nextUrl = buildRouteUrl(next)
+    const currentUrl = `${window.location.pathname}${window.location.search}`
+    if (nextUrl !== currentUrl) {
+      window.history.pushState(next, '', nextUrl)
+    }
+  }, [])
+
+  // Sync browser Back / Forward buttons
+  useEffect(() => {
+    const onPopState = () => {
+      isPoppingRef.current = true
+      const next = readRouteFromUrl()
+      setActiveView(next.view)
+      setSelectedCategory(next.category)
+      setActiveTorrentId(next.torrentId)
+      if (!next.torrentId) {
+        window.setTimeout(() => {
+          lastOpenerRef.current?.focus()
+        }, 0)
+      }
+      window.setTimeout(() => {
+        isPoppingRef.current = false
+      }, 0)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  // Hydrate from backend API
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const health = await checkApiHealth()
-      if (cancelled || !health.connected) return
-      backendConnectedRef.current = true
-      setApiConnected(true)
-      setBackendStatus(health.storage)
       try {
+        const health = await checkApiHealth()
+        if (cancelled) return
+        if (!health.connected) {
+          setIsLoadingRequests(false)
+          return
+        }
+        backendConnectedRef.current = true
+        setApiConnected(true)
+        setBackendStatus(health.storage)
         const [remoteTorrents, remoteRequests] = await Promise.all([
           fetchTorrents(),
           fetchRequests(),
@@ -97,6 +174,8 @@ export default function App() {
         setRequests(remoteRequests.map((r) => ({ ...r, upvoted: upvoted.has(r.id) })))
       } catch {
         // Keep local cache if hydration fails temporarily
+      } finally {
+        if (!cancelled) setIsLoadingRequests(false)
       }
     })()
     return () => {
@@ -119,10 +198,13 @@ export default function App() {
     }
   }, [theme])
 
-  const notify = useCallback((message: string) => {
-    setToast(message)
+  const notify = useCallback((message: string, tone: ToastTone = 'success') => {
+    setToast({ message, tone })
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800)
+    toastTimerRef.current = window.setTimeout(
+      () => setToast(null),
+      tone === 'error' ? 4000 : 2600,
+    )
   }, [])
 
   const categoryCounts = useMemo(() => {
@@ -189,19 +271,55 @@ export default function App() {
     [torrents, activeTorrentId],
   )
 
+  // Keep document title synchronized with current route / open drawer
+  useEffect(() => {
+    if (activeTorrent) {
+      document.title = `${activeTorrent.title} — SeedVault`
+      return
+    }
+    const labels: Record<NavView, string> = {
+      browse: selectedCategory === 'All' ? 'SeedVault — Open BitTorrent Directory' : `${selectedCategory} — SeedVault`,
+      top: 'Top Seeded — SeedVault',
+      requests: 'Requests — SeedVault',
+      upload: 'Upload — SeedVault',
+    }
+    document.title = labels[activeView]
+  }, [activeView, selectedCategory, activeTorrent])
+
+  const handleCloseMobileNav = useCallback(() => {
+    setMobileNavOpen(false)
+    window.setTimeout(() => {
+      menuButtonRef.current?.focus()
+    }, 0)
+  }, [])
+
   const handleSelectTorrent = useCallback(
     (torrent: TorrentEntry, opener?: HTMLElement | null) => {
       if (opener) lastOpenerRef.current = opener
       setActiveTorrentId(torrent.id)
+      if (!isPoppingRef.current) {
+        pushRoute({ view: activeView, category: selectedCategory, torrentId: torrent.id })
+      }
     },
-    [],
+    [activeView, selectedCategory, pushRoute],
   )
 
   const handleCloseDrawer = useCallback(() => {
     setActiveTorrentId(null)
+    if (!isPoppingRef.current) {
+      pushRoute({ view: activeView, category: selectedCategory, torrentId: null })
+    }
     window.setTimeout(() => {
       lastOpenerRef.current?.focus()
     }, 0)
+  }, [activeView, selectedCategory, pushRoute])
+
+  const handleDownloadTorrent = useCallback((torrent: TorrentEntry) => {
+    setTorrents((prev) =>
+      prev.map((t) =>
+        t.id === torrent.id ? { ...t, downloads: (t.downloads ?? 0) + 1 } : t,
+      ),
+    )
   }, [])
 
   const handleMagnetHit = useCallback((torrent: TorrentEntry) => {
@@ -229,9 +347,9 @@ export default function App() {
       const ok = await copyToClipboard(torrent.magnetUri)
       if (ok) {
         handleMagnetHit(torrent)
-        notify('Magnet URI copied to clipboard')
+        notify('Magnet URI copied to clipboard', 'success')
       } else {
-        notify('Unable to copy magnet URI')
+        notify('Unable to copy magnet URI', 'error')
       }
     },
     [handleMagnetHit, notify],
@@ -244,13 +362,16 @@ export default function App() {
         setTorrents((prev) => prev.map((t) => (t.id === torrentId ? updated : t)))
         const onlineCount =
           updated.trackerStatuses?.filter((s) => s.status === 'online').length ?? 0
-        notify(
-          onlineCount > 0
-            ? `Live swarm updated (${onlineCount} tracker${onlineCount === 1 ? '' : 's'} online)`
-            : 'Trackers unreachable right now',
-        )
+        if (onlineCount > 0) {
+          notify(
+            `Live swarm updated (${onlineCount} tracker${onlineCount === 1 ? '' : 's'} online)`,
+            'success',
+          )
+        } else {
+          notify('Trackers unreachable right now', 'info')
+        }
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'Live scrape failed')
+        notify(err instanceof Error ? err.message : 'Live scrape failed', 'error')
       }
     },
     [notify],
@@ -270,16 +391,17 @@ export default function App() {
         })
         setTorrents((prev) => prev.filter((t) => t.id !== torrentId))
         setActiveTorrentId(null)
-        notify('Torrent deleted permanently')
+        pushRoute({ view: activeView, category: selectedCategory, torrentId: null })
+        notify('Torrent deleted permanently', 'success')
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'Failed to delete torrent')
+        notify(err instanceof Error ? err.message : 'Failed to delete torrent', 'error')
       }
     },
-    [deleteTokens, notify],
+    [deleteTokens, notify, pushRoute, activeView, selectedCategory],
   )
 
   const handleAddComment = useCallback(
-    async (torrentId: string, author: string, body: string) => {
+    async (torrentId: string, author: string, body: string): Promise<boolean> => {
       if (backendConnectedRef.current) {
         try {
           const saved = await addCommentApi(torrentId, author, body)
@@ -288,10 +410,10 @@ export default function App() {
               t.id === torrentId ? { ...t, comments: [...t.comments, saved] } : t,
             ),
           )
-          return
-        } catch {
-          notify('Failed to save comment')
-          return
+          return true
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to save comment', 'error')
+          return false
         }
       }
       setTorrents((prev) => {
@@ -314,6 +436,7 @@ export default function App() {
         saveLocalTorrents(next)
         return next
       })
+      return true
     },
     [notify],
   )
@@ -335,9 +458,10 @@ export default function App() {
       setSortBy('newest')
       setActiveView('browse')
       setActiveTorrentId(torrent.id)
-      notify('Published real torrent to database')
+      pushRoute({ view: 'browse', category: 'All', torrentId: torrent.id })
+      notify('Published real torrent to database', 'success')
     },
-    [notify],
+    [notify, pushRoute],
   )
 
   const handleToggleRequestVote = useCallback(
@@ -369,7 +493,7 @@ export default function App() {
             prev.map((r) => (r.id === id ? { ...updated, upvoted: nextUpvoted } : r)),
           )
         } catch {
-          notify('Unable to sync vote with backend')
+          notify('Unable to sync vote with backend', 'error')
         }
       }
     },
@@ -382,7 +506,7 @@ export default function App() {
       category: Category
       requestedBy?: string
       notes?: string
-    }) => {
+    }): Promise<boolean> => {
       let created: TorrentRequest = {
         id: `req-${Date.now()}`,
         title: data.title,
@@ -398,9 +522,9 @@ export default function App() {
         try {
           const saved = await createRequestApi(data)
           created = { ...saved, upvoted: true }
-        } catch {
-          notify('Failed to submit request')
-          return
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to submit request', 'error')
+          return false
         }
       }
       const upvotedIds = loadUpvotedIds()
@@ -411,7 +535,8 @@ export default function App() {
         if (!backendConnectedRef.current) saveLocalRequests(next)
         return next
       })
-      notify('Request submitted')
+      notify('Request submitted', 'success')
+      return true
     },
     [notify],
   )
@@ -421,17 +546,30 @@ export default function App() {
     setStatusFilter('all')
     setSearchQuery('')
     setSortBy('seeders')
-  }, [])
+    pushRoute({ view: activeView, category: 'All', torrentId: activeTorrentId })
+  }, [activeView, activeTorrentId, pushRoute])
 
-  const handleSelectView = useCallback((view: NavView) => {
-    setActiveView(view)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [])
+  const handleSelectView = useCallback(
+    (view: NavView) => {
+      setActiveView(view)
+      setActiveTorrentId(null)
+      pushRoute({ view, category: selectedCategory, torrentId: null })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    [selectedCategory, pushRoute],
+  )
 
-  const handleSelectCategory = useCallback((cat: Category | 'All') => {
-    setSelectedCategory(cat)
-    setActiveView((prev) => (prev === 'requests' || prev === 'upload' ? 'browse' : prev))
-  }, [])
+  const handleSelectCategory = useCallback(
+    (cat: Category | 'All') => {
+      const nextView: NavView =
+        activeView === 'requests' || activeView === 'upload' ? 'browse' : activeView
+      setSelectedCategory(cat)
+      setActiveView(nextView)
+      setActiveTorrentId(null)
+      pushRoute({ view: nextView, category: cat, torrentId: null })
+    },
+    [activeView, pushRoute],
+  )
 
   const viewMeta: Record<NavView, { title: string; subtitle: string }> = {
     browse: {
@@ -465,18 +603,20 @@ export default function App() {
         totalDownloads={totalDownloads}
         backendStatus={backendStatus}
         mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
+        onCloseMobile={handleCloseMobileNav}
         onSelectView={handleSelectView}
         onSelectCategory={handleSelectCategory}
       />
 
       <div className="flex min-h-[100dvh] min-w-0 flex-col lg:pl-[248px]">
         <TopBar
+          menuButtonRef={menuButtonRef}
           searchQuery={searchQuery}
           onSearchChange={(q) => {
             setSearchQuery(q)
             if (activeView === 'requests' || activeView === 'upload') {
               setActiveView('browse')
+              pushRoute({ view: 'browse', category: selectedCategory, torrentId: null })
             }
           }}
           selectedCategory={selectedCategory}
@@ -528,6 +668,7 @@ export default function App() {
                 }}
                 onSelectTorrent={handleSelectTorrent}
                 onOpenMagnet={handleMagnetHit}
+                onDownloadTorrent={handleDownloadTorrent}
                 onCopyMagnet={handleCopyMagnet}
                 onResetFilters={handleResetFilters}
                 heading={activeView === 'top' ? 'Most seeded swarms' : 'All torrents'}
@@ -539,6 +680,7 @@ export default function App() {
           {activeView === 'requests' && (
             <RequestsView
               requests={requests}
+              isLoading={isLoadingRequests}
               onToggleVote={handleToggleRequestVote}
               onCreateRequest={handleCreateRequest}
             />
@@ -582,13 +724,14 @@ export default function App() {
         onClose={handleCloseDrawer}
         onCopyMagnet={handleCopyMagnet}
         onOpenMagnet={handleMagnetHit}
+        onDownloadTorrent={handleDownloadTorrent}
         onScrape={handleScrapeTorrent}
         onDelete={handleDeleteTorrent}
         onAddComment={handleAddComment}
         onNotify={notify}
       />
 
-      <Toast message={toast} onDismiss={() => setToast(null)} />
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   )
 }

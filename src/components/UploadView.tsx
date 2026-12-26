@@ -7,6 +7,7 @@ import {
   Link2,
   Loader2,
   Upload,
+  X,
 } from 'lucide-react'
 import type { Category } from '../types'
 import { CATEGORIES, PUBLIC_TRACKERS } from '../data/torrents'
@@ -17,6 +18,7 @@ import {
   type BrowserParsedTorrent,
 } from '../utils/bencode'
 import type { CreateTorrentPayload } from '../utils/api'
+import type { ToastTone } from './Toast'
 import { formatBytes, parseSizeToBytes, triggerBinaryDownload } from '../utils/format'
 
 type UploadMode = 'file' | 'create' | 'magnet'
@@ -24,7 +26,7 @@ type UploadMode = 'file' | 'create' | 'magnet'
 interface UploadViewProps {
   onPublish: (payload: CreateTorrentPayload) => Promise<void>
   onCancel: () => void
-  onNotify: (msg: string) => void
+  onNotify: (msg: string, tone?: ToastTone) => void
 }
 
 export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
@@ -36,15 +38,18 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
   const [tagsInput, setTagsInput] = useState('')
   const [description, setDescription] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [formError, setFormError] = useState('')
 
   // Upload .torrent state
   const [parsedUpload, setParsedUpload] = useState<BrowserParsedTorrent | null>(null)
   const [parseFileName, setParseFileName] = useState('')
+  const [draggingTorrent, setDraggingTorrent] = useState(false)
   const torrentInputRef = useRef<HTMLInputElement>(null)
 
   // Create .torrent from local files state
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [draggingLocal, setDraggingLocal] = useState(false)
   const [trackerText, setTrackerText] = useState(PUBLIC_TRACKERS.join('\n'))
   const [hashing, setHashing] = useState(false)
   const [hashProgress, setHashProgress] = useState(0)
@@ -55,6 +60,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
   // Magnet state
   const [magnetInput, setMagnetInput] = useState('')
   const [magnetSize, setMagnetSize] = useState('')
+  const [magnetLiveError, setMagnetLiveError] = useState('')
   const [parsedMagnet, setParsedMagnet] = useState<{
     infoHash: string
     name?: string
@@ -62,12 +68,22 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
     exactLength?: number
   } | null>(null)
 
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
   const handleTorrentFilePick = async (file: File | undefined) => {
     if (!file) return
-    setError('')
+    setFormError('')
+    clearFieldError('source')
     try {
       if (file.size > 1_200_000) {
-        setError('.torrent file must be smaller than 1.2 MB.')
+        setFieldErrors((p) => ({ ...p, source: '.torrent file must be smaller than 1.2 MB.' }))
         return
       }
       const buf = await file.arrayBuffer()
@@ -75,11 +91,17 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
       setParsedUpload(parsed)
       setParseFileName(file.name)
       if (!title.trim()) setTitle(parsed.name)
-      onNotify(`Parsed ${parsed.name} (${parsed.files.length} file${parsed.files.length === 1 ? '' : 's'})`)
+      onNotify(
+        `Parsed ${parsed.name} (${parsed.files.length} file${parsed.files.length === 1 ? '' : 's'})`,
+        'success',
+      )
     } catch (err) {
       setParsedUpload(null)
       setParseFileName('')
-      setError(err instanceof Error ? err.message : 'Unable to parse .torrent file')
+      setFieldErrors((p) => ({
+        ...p,
+        source: err instanceof Error ? err.message : 'Unable to parse .torrent file',
+      }))
     }
   }
 
@@ -89,7 +111,8 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
     setCreatedBytes(null)
     setCreatedParsed(null)
     setHashProgress(0)
-    setError('')
+    setFormError('')
+    clearFieldError('source')
     if (!title.trim()) {
       setTitle(
         list.length === 1
@@ -101,10 +124,11 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
 
   const handleGenerateTorrent = async () => {
     if (selectedFiles.length === 0) {
-      setError('Select at least one local file to build a .torrent file.')
+      setFieldErrors((p) => ({ ...p, source: 'Select at least one local file to build a .torrent file.' }))
       return
     }
-    setError('')
+    setFormError('')
+    clearFieldError('source')
     setHashing(true)
     setHashProgress(0)
     try {
@@ -121,9 +145,12 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
       setCreatedBytes(torrentBytes)
       setCreatedParsed(parsed)
       if (!title.trim()) setTitle(parsed.name)
-      onNotify('Real .torrent file created — download it to seed in your client')
+      onNotify('Real .torrent file created — download it to seed in your client', 'success')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to hash files')
+      setFieldErrors((p) => ({
+        ...p,
+        source: err instanceof Error ? err.message : 'Failed to hash files',
+      }))
     } finally {
       setHashing(false)
     }
@@ -131,29 +158,49 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
 
   const handleMagnetChange = (val: string) => {
     setMagnetInput(val)
-    setError('')
+    setFormError('')
+    clearFieldError('magnet')
     if (!val.trim()) {
       setParsedMagnet(null)
+      setMagnetLiveError('')
       return
     }
     try {
       const p = parseMagnetUriClient(val)
       setParsedMagnet(p)
+      setMagnetLiveError('')
       if (!title.trim() && p.name) setTitle(p.name)
       if (!magnetSize.trim() && p.exactLength) setMagnetSize(formatBytes(p.exactLength))
-    } catch {
+    } catch (err) {
       setParsedMagnet(null)
+      setMagnetLiveError(
+        err instanceof Error ? err.message : 'Paste a valid magnet:?xt=urn:btih:... URI.',
+      )
     }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setError('')
+    setFormError('')
+    const nextErrors: Record<string, string> = {}
+
+    if (mode === 'file' && !parsedUpload) {
+      nextErrors.source = 'Upload a valid .torrent file first.'
+    } else if (mode === 'create' && !createdParsed) {
+      nextErrors.source = 'Click "Build .torrent file" first to hash your selected files.'
+    } else if (mode === 'magnet' && !parsedMagnet) {
+      nextErrors.magnet = magnetLiveError || 'Paste a valid magnet:?xt=urn:btih:... URI.'
+    }
 
     if (description.trim().length < 6) {
-      setError('Add a short description (at least 6 characters).')
+      nextErrors.description = 'Add a short description (at least 6 characters).'
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
       return
     }
+    setFieldErrors({})
 
     const subtags = tagsInput
       .split(',')
@@ -162,12 +209,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
       .slice(0, 4)
 
     let payload: CreateTorrentPayload
-
-    if (mode === 'file') {
-      if (!parsedUpload) {
-        setError('Upload a valid .torrent file first.')
-        return
-      }
+    if (mode === 'file' && parsedUpload) {
       payload = {
         torrentBase64: parsedUpload.rawBase64,
         title: title.trim() || parsedUpload.name,
@@ -178,11 +220,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
         description: description.trim(),
         sourceType: 'uploaded',
       }
-    } else if (mode === 'create') {
-      if (!createdParsed) {
-        setError('Click "Build .torrent file" first to hash your selected files.')
-        return
-      }
+    } else if (mode === 'create' && createdParsed) {
       payload = {
         torrentBase64: createdParsed.rawBase64,
         title: title.trim() || createdParsed.name,
@@ -193,11 +231,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
         description: description.trim(),
         sourceType: 'created',
       }
-    } else {
-      if (!parsedMagnet) {
-        setError('Paste a valid magnet:?xt=urn:btih:... URI.')
-        return
-      }
+    } else if (parsedMagnet) {
       const bytes = magnetSize.trim() ? parseSizeToBytes(magnetSize) : parsedMagnet.exactLength ?? 0
       payload = {
         magnetUri: magnetInput.trim(),
@@ -211,17 +245,21 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
         description: description.trim(),
         sourceType: 'magnet',
       }
+    } else {
+      return
     }
 
     setSubmitting(true)
     try {
       await onPublish(payload)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Publish failed')
+      setFormError(err instanceof Error ? err.message : 'Publish failed')
     } finally {
       setSubmitting(false)
     }
   }
+
+  const magnetErrorText = fieldErrors.magnet || magnetLiveError
 
   return (
     <section className="anim-rise-in mx-auto max-w-[760px] space-y-5">
@@ -230,7 +268,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
           Upload or create torrent
         </h1>
         <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-          Upload a real `.torrent` binary, hash local files into a new BEP-3 `.torrent` right in your browser, or index a real Magnet URI.
+          Upload a real .torrent binary, hash local files into a new BEP-3 .torrent in your browser, or index a real Magnet URI.
         </p>
       </div>
 
@@ -257,7 +295,8 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
               aria-selected={active}
               onClick={() => {
                 setMode(tab.id)
-                setError('')
+                setFieldErrors({})
+                setFormError('')
               }}
               className={`ui-interactive flex h-11 items-center justify-center gap-2 rounded-xl border px-3 text-[13px] font-medium ${
                 active
@@ -277,7 +316,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
         noValidate
         className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 sm:p-6"
       >
-        {/* Mode 1: Real .torrent File Upload */}
+        {/* Mode 1: Real .torrent File Upload with Drag & Drop */}
         {mode === 'file' && (
           <div className="space-y-3">
             <input
@@ -290,16 +329,36 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
             <button
               type="button"
               onClick={() => torrentInputRef.current?.click()}
-              className="ui-interactive flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-deep)]/60 px-4 py-7 text-center hover:border-[var(--accent)]"
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDraggingTorrent(true)
+              }}
+              onDragLeave={() => setDraggingTorrent(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDraggingTorrent(false)
+                handleTorrentFilePick(e.dataTransfer.files?.[0])
+              }}
+              className={`ui-interactive flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-7 text-center ${
+                draggingTorrent
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                  : fieldErrors.source
+                    ? 'border-[var(--leechers)] bg-[var(--leechers-soft)]/50'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-deep)]/60 hover:border-[var(--accent)]'
+              }`}
             >
               <FileUp size={22} strokeWidth={1.5} className="text-[var(--accent)]" />
               <span className="text-[14px] font-medium text-[var(--text-primary)]">
-                {parseFileName || 'Choose a .torrent file'}
+                {parseFileName || (draggingTorrent ? 'Drop .torrent file here' : 'Drop or choose a .torrent file')}
               </span>
               <span className="text-[12px] text-[var(--text-muted)]">
                 Max 1.2 MB · Parsed locally with exact SHA-1 infohash
               </span>
             </button>
+
+            {fieldErrors.source && (
+              <p className="text-[12px] text-[var(--leechers)]">{fieldErrors.source}</p>
+            )}
 
             {parsedUpload && (
               <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-deep)]/70 p-3.5 text-[12px]">
@@ -328,7 +387,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
           </div>
         )}
 
-        {/* Mode 2: Create Real .torrent From Local Files */}
+        {/* Mode 2: Create Real .torrent From Local Files with Drag & Drop + Progress Bar */}
         {mode === 'create' && (
           <div className="space-y-3">
             <input
@@ -341,18 +400,74 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
             <button
               type="button"
               onClick={() => localFilesInputRef.current?.click()}
-              className="ui-interactive flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-deep)]/60 px-4 py-6 text-center hover:border-[var(--accent)]"
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDraggingLocal(true)
+              }}
+              onDragLeave={() => setDraggingLocal(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDraggingLocal(false)
+                handleLocalFilesPick(e.dataTransfer.files)
+              }}
+              className={`ui-interactive flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center ${
+                draggingLocal
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                  : fieldErrors.source
+                    ? 'border-[var(--leechers)] bg-[var(--leechers-soft)]/50'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-deep)]/60 hover:border-[var(--accent)]'
+              }`}
             >
               <FilePlus2 size={22} strokeWidth={1.5} className="text-[var(--accent)]" />
               <span className="text-[14px] font-medium text-[var(--text-primary)]">
                 {selectedFiles.length > 0
                   ? `${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} selected (${formatBytes(selectedFiles.reduce((s, f) => s + f.size, 0))})`
-                  : 'Select local file(s) to share via BitTorrent'}
+                  : draggingLocal
+                    ? 'Drop file(s) here'
+                    : 'Drop or select local file(s)'}
               </span>
               <span className="text-[12px] text-[var(--text-muted)]">
-                Files stay on your device — only SHA-1 piece hashes are put into the .torrent
+                Files stay on your device — only SHA-1 piece hashes go into the .torrent
               </span>
             </button>
+
+            {selectedFiles.length > 0 && (
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-deep)]/50 p-3">
+                <div className="mb-1.5 flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    Selected files ({selectedFiles.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFiles([])
+                      setCreatedBytes(null)
+                      setCreatedParsed(null)
+                      setHashProgress(0)
+                    }}
+                    className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <X size={12} strokeWidth={1.7} />
+                    Clear
+                  </button>
+                </div>
+                <ul className="max-h-28 space-y-1 overflow-y-auto font-mono text-[11px] text-[var(--text-muted)]">
+                  {selectedFiles.slice(0, 8).map((f, i) => (
+                    <li key={`${f.name}-${i}`} className="flex justify-between gap-2">
+                      <span className="truncate text-[var(--text-secondary)]">{f.name}</span>
+                      <span className="shrink-0">{formatBytes(f.size)}</span>
+                    </li>
+                  ))}
+                  {selectedFiles.length > 8 && (
+                    <li>…and {selectedFiles.length - 8} more</li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {fieldErrors.source && (
+              <p className="text-[12px] text-[var(--leechers)]">{fieldErrors.source}</p>
+            )}
 
             <div>
               <label
@@ -366,20 +481,35 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
                 rows={3}
                 value={trackerText}
                 onChange={(e) => setTrackerText(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-2.5 font-mono text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-2.5 font-mono text-[13px] text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35"
               />
             </div>
+
+            {hashing && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[12px] font-mono text-[var(--text-secondary)]">
+                  <span>Hashing SHA-1 pieces…</span>
+                  <span>{hashProgress}%</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-raised)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150"
+                    style={{ width: `${hashProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={hashing || selectedFiles.length === 0}
                 onClick={handleGenerateTorrent}
-                className="ui-interactive inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                className="ui-interactive inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {hashing ? (
                   <>
-                    <Loader2 size={15} className="animate-spin" />
+                    <Loader2 size={15} className="shrink-0 animate-spin" />
                     <span>Hashing {hashProgress}%</span>
                   </>
                 ) : (
@@ -406,7 +536,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
 
             {createdParsed && (
               <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-deep)]/70 p-3 text-[12px]">
-                <span className="text-[var(--seeders)] font-medium">Ready: </span>
+                <span className="font-medium text-[var(--seeders)]">Ready: </span>
                 <code className="break-all font-mono text-[var(--text-primary)]">
                   {createdParsed.infoHash}
                 </code>
@@ -418,7 +548,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
           </div>
         )}
 
-        {/* Mode 3: Real Magnet URI */}
+        {/* Mode 3: Real Magnet URI with immediate inline validation */}
         {mode === 'magnet' && (
           <div className="space-y-3">
             <div>
@@ -432,10 +562,21 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
                 id="up-magnet"
                 rows={3}
                 value={magnetInput}
+                aria-invalid={Boolean(magnetErrorText)}
+                aria-describedby={magnetErrorText ? 'up-magnet-error' : undefined}
                 onChange={(e) => handleMagnetChange(e.target.value)}
                 placeholder="magnet:?xt=urn:btih:..."
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-3 font-mono text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                className={`w-full rounded-lg border bg-[var(--bg-raised)] p-3 font-mono text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 ${
+                  magnetErrorText
+                    ? 'border-[var(--leechers)] focus-visible:border-[var(--leechers)] focus-visible:ring-[var(--leechers)]/30'
+                    : 'border-[var(--border-hairline)] focus-visible:border-[var(--accent)] focus-visible:ring-[var(--accent)]/35'
+                }`}
               />
+              {magnetErrorText && (
+                <p id="up-magnet-error" className="mt-1 text-[12px] text-[var(--leechers)]">
+                  {magnetErrorText}
+                </p>
+              )}
             </div>
 
             {parsedMagnet && (
@@ -467,7 +608,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
                 value={magnetSize}
                 onChange={(e) => setMagnetSize(e.target.value)}
                 placeholder="e.g. 1.4 GB"
-                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 font-mono text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
               />
             </div>
           </div>
@@ -487,8 +628,8 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Auto-filled from .torrent or magnet"
-              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+              placeholder="Auto-filled on parse"
+              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
             />
           </div>
 
@@ -503,7 +644,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
               id="up-category"
               value={category}
               onChange={(e) => setCategory(e.target.value as Category)}
-              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -528,7 +669,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="ISO, LTS, CC-BY"
-              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
             />
           </div>
 
@@ -544,7 +685,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
               type="text"
               value={license}
               onChange={(e) => setLicense(e.target.value)}
-              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
             />
           </div>
 
@@ -561,7 +702,7 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
               value={uploader}
               onChange={(e) => setUploader(e.target.value)}
               placeholder="anonymous"
-              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+              className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[14px]"
             />
           </div>
         </div>
@@ -577,18 +718,33 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
             id="up-desc"
             rows={3}
             value={description}
+            aria-invalid={Boolean(fieldErrors.description)}
+            aria-describedby={fieldErrors.description ? 'up-desc-error' : undefined}
             onChange={(e) => {
               setDescription(e.target.value)
-              if (error) setError('')
+              clearFieldError('description')
+              if (formError) setFormError('')
             }}
-            placeholder="Describe the contents, source, or checksum verification"
-            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
+            placeholder="Contents, source, or checksum notes"
+            className={`w-full rounded-lg border bg-[var(--bg-raised)] p-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 sm:text-[14px] ${
+              fieldErrors.description
+                ? 'border-[var(--leechers)] focus-visible:border-[var(--leechers)] focus-visible:ring-[var(--leechers)]/30'
+                : 'border-[var(--border-hairline)] focus-visible:border-[var(--accent)] focus-visible:ring-[var(--accent)]/35'
+            }`}
           />
+          {fieldErrors.description && (
+            <p id="up-desc-error" className="mt-1 text-[12px] text-[var(--leechers)]">
+              {fieldErrors.description}
+            </p>
+          )}
         </div>
 
-        {error && (
-          <div className="rounded-lg border border-[var(--leechers)]/40 bg-[var(--leechers-soft)] px-3.5 py-2.5 text-[13px] text-[var(--leechers)]">
-            {error}
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-[var(--leechers)]/40 bg-[var(--leechers-soft)] px-3.5 py-2.5 text-[13px] text-[var(--leechers)]"
+          >
+            {formError}
           </div>
         )}
 
@@ -603,11 +759,11 @@ export function UploadView({ onPublish, onCancel, onNotify }: UploadViewProps) {
           <button
             type="submit"
             disabled={submitting || hashing}
-            className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+            className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? (
               <>
-                <Loader2 size={16} className="animate-spin" />
+                <Loader2 size={16} className="shrink-0 animate-spin" />
                 <span>Publishing…</span>
               </>
             ) : (
