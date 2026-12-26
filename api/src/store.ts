@@ -1,7 +1,16 @@
+import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { CosmosClient, type Container } from '@azure/cosmos'
 import { Pool } from 'pg'
-import { PUBLIC_TRACKERS, SEED_REQUESTS, SEED_TORRENTS, buildMagnetUri } from './seed'
+import {
+  buildMagnetUri,
+  formatBytes,
+  parseMagnetUri,
+  parseTorrentBuffer,
+} from './bencode'
+import { scrapeTrackers, type ScrapeResult } from './scraper'
+import { PUBLIC_TRACKERS, REAL_SEED_TORRENTS } from './seed'
 import type {
   CreateRequestInput,
   CreateTorrentInput,
@@ -12,128 +21,79 @@ import type {
   TorrentRequest,
 } from './types'
 
+const MAX_TORRENT_BYTES = 1_200_000 // ~1.2 MB max binary .torrent (fits comfortably under Cosmos DB 2 MB item limit)
+
+interface StoredTorrent extends TorrentEntry {
+  deleteTokenHash?: string
+}
+
 interface LocalDatabase {
-  torrents: TorrentEntry[]
+  torrents: StoredTorrent[]
+  torrentFiles: Record<string, string>
   requests: TorrentRequest[]
 }
 
 const DB_DIR = path.resolve(__dirname, '..', '.data')
 const DB_FILE = path.join(DB_DIR, 'db.json')
 
-let pool: Pool | null = null
-let pgReadyPromise: Promise<void> | null = null
 let activeBackend: StorageBackend | null = null
+let cosmosContainer: Container | null = null
+let cosmosReadyPromise: Promise<Container> | null = null
+let pgPool: Pool | null = null
+let pgReadyPromise: Promise<void> | null = null
 let memoryDb: LocalDatabase | null = null
 
+export class DuplicateTorrentError extends Error {
+  constructor(public readonly existingId: string) {
+    super('A torrent with this exact SHA-1 infohash already exists in the catalog')
+    this.name = 'DuplicateTorrentError'
+  }
+}
+
+export class UnauthorizedDeleteError extends Error {
+  constructor() {
+    super('Invalid or missing delete token')
+    this.name = 'UnauthorizedDeleteError'
+  }
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex')
+}
+
+function stripPrivate(item: StoredTorrent): TorrentEntry {
+  const { deleteTokenHash: _drop, ...pub } = item
+  return pub
+}
+
+function slugifyId(text: string): string {
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+  const suffix = crypto.randomBytes(3).toString('hex')
+  return `${slug || 'torrent'}-${suffix}`
+}
+
 function cloneSeed(): LocalDatabase {
-  return {
-    torrents: JSON.parse(JSON.stringify(SEED_TORRENTS)) as TorrentEntry[],
-    requests: JSON.parse(JSON.stringify(SEED_REQUESTS)) as TorrentRequest[],
+  const torrents: StoredTorrent[] = []
+  const torrentFiles: Record<string, string> = {}
+  for (const item of REAL_SEED_TORRENTS) {
+    const { torrentBase64, ...meta } = item
+    torrents.push(JSON.parse(JSON.stringify(meta)) as StoredTorrent)
+    if (torrentBase64) torrentFiles[item.id] = torrentBase64
   }
-}
-
-function generateHash(): string {
-  const chars = '0123456789abcdef'
-  let out = ''
-  for (let i = 0; i < 40; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)]
-  }
-  return out
-}
-
-function isLocalDbUrl(url: string): boolean {
-  return /localhost|127\.0\.0\.1|::1/i.test(url)
-}
-
-function getPgPool(): Pool {
-  if (!pool) {
-    const connectionString = process.env.DATABASE_URL ?? ''
-    pool = new Pool({
-      connectionString,
-      ssl: isLocalDbUrl(connectionString) ? undefined : { rejectUnauthorized: false },
-      max: 5,
-      idleTimeoutMillis: 10000,
-    })
-  }
-  return pool
-}
-
-async function ensurePgReady(): Promise<void> {
-  if (!pgReadyPromise) {
-    pgReadyPromise = (async () => {
-      const db = getPgPool()
-      await db.query(`
-        CREATE TABLE IF NOT EXISTS sv_torrents (
-          id TEXT PRIMARY KEY,
-          payload JSONB NOT NULL,
-          uploaded_iso TEXT NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-      `)
-      await db.query(`
-        CREATE TABLE IF NOT EXISTS sv_comments (
-          id TEXT PRIMARY KEY,
-          torrent_id TEXT NOT NULL REFERENCES sv_torrents(id) ON DELETE CASCADE,
-          author TEXT NOT NULL,
-          trust TEXT NOT NULL,
-          posted_at TEXT NOT NULL,
-          body TEXT NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-      `)
-      await db.query(`
-        CREATE TABLE IF NOT EXISTS sv_requests (
-          id TEXT PRIMARY KEY,
-          title TEXT NOT NULL,
-          category TEXT NOT NULL,
-          requested_by TEXT NOT NULL,
-          requested_at TEXT NOT NULL,
-          notes TEXT NOT NULL,
-          votes INTEGER NOT NULL DEFAULT 1,
-          status TEXT NOT NULL DEFAULT 'Open',
-          bounty_label TEXT NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-      `)
-
-      const torrentCountRes = await db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM sv_torrents')
-      if (parseInt(torrentCountRes.rows[0]?.count ?? '0', 10) === 0) {
-        for (const entry of SEED_TORRENTS) {
-          const { comments, ...meta } = entry
-          await db.query(
-            `INSERT INTO sv_torrents (id, payload, uploaded_iso) VALUES ($1, $2::jsonb, $3) ON CONFLICT (id) DO NOTHING`,
-            [entry.id, JSON.stringify(meta), entry.uploadedIso],
-          )
-          for (const c of comments) {
-            await db.query(
-              `INSERT INTO sv_comments (id, torrent_id, author, trust, posted_at, body) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
-              [c.id, entry.id, c.author, c.trust, c.postedAt, c.body],
-            )
-          }
-        }
-      }
-
-      const reqCountRes = await db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM sv_requests')
-      if (parseInt(reqCountRes.rows[0]?.count ?? '0', 10) === 0) {
-        for (const r of SEED_REQUESTS) {
-          await db.query(
-            `INSERT INTO sv_requests (id, title, category, requested_by, requested_at, notes, votes, status, bounty_label)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
-            [r.id, r.title, r.category, r.requestedBy, r.requestedAt, r.notes, r.votes, r.status, r.bountyLabel],
-          )
-        }
-      }
-    })().catch((err) => {
-      pgReadyPromise = null
-      throw err
-    })
-  }
-  return pgReadyPromise
+  return { torrents, torrentFiles, requests: [] }
 }
 
 function resolveBackend(): StorageBackend {
   if (activeBackend) return activeBackend
-  if (process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0) {
+  if (process.env.COSMOS_ENDPOINT?.trim() && process.env.COSMOS_KEY?.trim()) {
+    activeBackend = 'cosmos'
+    return activeBackend
+  }
+  if (process.env.DATABASE_URL?.trim()) {
     activeBackend = 'postgres'
     return activeBackend
   }
@@ -153,17 +113,122 @@ function resolveBackend(): StorageBackend {
   }
 }
 
+async function getCosmosContainer(): Promise<Container> {
+  if (cosmosContainer) return cosmosContainer
+  if (!cosmosReadyPromise) {
+    cosmosReadyPromise = (async () => {
+      const endpoint = process.env.COSMOS_ENDPOINT!.trim()
+      const key = process.env.COSMOS_KEY!.trim()
+      const dbId = process.env.COSMOS_DATABASE?.trim() || 'seedvault'
+      const containerId = process.env.COSMOS_CONTAINER?.trim() || 'items'
+
+      const client = new CosmosClient({ endpoint, key })
+      const { database } = await client.databases.createIfNotExists({ id: dbId })
+      const { container } = await database.containers.createIfNotExists({
+        id: containerId,
+        partitionKey: { paths: ['/pk'] },
+      })
+
+      // Seed real official torrents only if catalog is empty
+      const { resources } = await container.items
+        .query<number>({
+          query: 'SELECT VALUE COUNT(1) FROM c WHERE c.pk = "torrent"',
+        })
+        .fetchAll()
+      const existingCount = resources[0] ?? 0
+      if (existingCount === 0) {
+        for (const item of REAL_SEED_TORRENTS) {
+          const { torrentBase64, ...meta } = item
+          await container.items.upsert({ ...meta, pk: 'torrent' })
+          if (torrentBase64) {
+            await container.items.upsert({
+              id: `file:${item.id}`,
+              pk: 'torrent_file',
+              torrentId: item.id,
+              data: torrentBase64,
+            })
+          }
+        }
+      }
+
+      cosmosContainer = container
+      return container
+    })().catch((err) => {
+      cosmosReadyPromise = null
+      throw err
+    })
+  }
+  return cosmosReadyPromise
+}
+
+function getPgPool(): Pool {
+  if (!pgPool) {
+    const cs = process.env.DATABASE_URL!.trim()
+    pgPool = new Pool({
+      connectionString: cs,
+      ssl: /localhost|127\.0\.0\.1|::1/i.test(cs) ? undefined : { rejectUnauthorized: false },
+      max: 5,
+    })
+  }
+  return pgPool
+}
+
+async function ensurePgReady(): Promise<void> {
+  if (!pgReadyPromise) {
+    pgReadyPromise = (async () => {
+      const db = getPgPool()
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS sv2_torrents (
+          id TEXT PRIMARY KEY,
+          info_hash TEXT UNIQUE NOT NULL,
+          payload JSONB NOT NULL,
+          uploaded_iso TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sv2_files (
+          torrent_id TEXT PRIMARY KEY REFERENCES sv2_torrents(id) ON DELETE CASCADE,
+          data_base64 TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sv2_requests (
+          id TEXT PRIMARY KEY,
+          payload JSONB NOT NULL,
+          created_iso TEXT NOT NULL
+        );
+      `)
+      const cnt = await db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM sv2_torrents')
+      if (parseInt(cnt.rows[0]?.count ?? '0', 10) === 0) {
+        for (const item of REAL_SEED_TORRENTS) {
+          const { torrentBase64, ...meta } = item
+          await db.query(
+            'INSERT INTO sv2_torrents (id, info_hash, payload, uploaded_iso) VALUES ($1, $2, $3::jsonb, $4) ON CONFLICT DO NOTHING',
+            [item.id, item.infoHash, JSON.stringify(meta), item.uploadedIso],
+          )
+          if (torrentBase64) {
+            await db.query(
+              'INSERT INTO sv2_files (torrent_id, data_base64) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+              [item.id, torrentBase64],
+            )
+          }
+        }
+      }
+    })().catch((err) => {
+      pgReadyPromise = null
+      throw err
+    })
+  }
+  return pgReadyPromise
+}
+
 function readLocalDb(): LocalDatabase {
   const mode = resolveBackend()
   if (mode === 'file') {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf8')
       const parsed = JSON.parse(raw) as LocalDatabase
-      if (Array.isArray(parsed.torrents) && Array.isArray(parsed.requests)) {
+      if (Array.isArray(parsed.torrents) && parsed.torrentFiles && Array.isArray(parsed.requests)) {
         return parsed
       }
     } catch {
-      // fall through to reseed
+      // reseed
     }
     const fresh = cloneSeed()
     writeLocalDb(fresh)
@@ -186,69 +251,41 @@ function writeLocalDb(data: LocalDatabase): void {
   memoryDb = data
 }
 
-function buildTorrentRecord(input: CreateTorrentInput): TorrentEntry {
-  const cleanHash = input.infoHash?.trim().toLowerCase()
-  const finalHash = cleanHash && /^[a-f0-9]{40}$/.test(cleanHash) ? cleanHash : generateHash()
-  const title = input.title.trim()
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 42)
-
-  return {
-    id: `sv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    title,
-    category: input.category,
-    subtags:
-      input.subtags && input.subtags.length > 0
-        ? input.subtags.slice(0, 4)
-        : ['OSS'],
-    verified: false,
-    freeleech: Boolean(input.freeleech),
-    sizeBytes: input.sizeBytes,
-    sizeLabel: input.sizeLabel.trim().toUpperCase(),
-    seeders: 1,
-    leechers: 0,
-    completed: 0,
-    uploadedAt: 'Just now',
-    uploadedIso: new Date().toISOString(),
-    uploader: input.uploader?.trim() || 'community_peer',
-    uploaderTrust: 'Member',
-    infoHash: finalHash,
-    magnetUri: buildMagnetUri(finalHash, title, PUBLIC_TRACKERS),
-    license: input.license?.trim() || 'Open Source',
-    description: input.description.trim(),
-    files:
-      input.files && input.files.length > 0
-        ? input.files
-        : [
-            { path: `${slug || 'release'}.archive`, size: input.sizeLabel.trim().toUpperCase() },
-            { path: 'SHA256SUMS', size: '128 B' },
-          ],
-    trackers: PUBLIC_TRACKERS,
-    comments: [],
-    trendingScore: 60,
-    speedMbps: 12.5,
-    peerActivity: [10, 12, 15, 18, 22, 26, 28, 30, 34, 38, 42, 46],
-  }
-}
-
 export async function getHealth(): Promise<HealthResponse> {
   const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    const [tRes, rRes, dRes] = await Promise.all([
+      c.items.query<number>({ query: 'SELECT VALUE COUNT(1) FROM c WHERE c.pk = "torrent"' }).fetchAll(),
+      c.items.query<number>({ query: 'SELECT VALUE COUNT(1) FROM c WHERE c.pk = "request"' }).fetchAll(),
+      c.items.query<number>({ query: 'SELECT VALUE SUM(c.downloads) FROM c WHERE c.pk = "torrent"' }).fetchAll(),
+    ])
+    return {
+      ok: true,
+      service: 'seedvault-api',
+      storage: 'cosmos',
+      torrentCount: tRes.resources[0] ?? 0,
+      requestCount: rRes.resources[0] ?? 0,
+      totalDownloads: dRes.resources[0] ?? 0,
+      timestamp: new Date().toISOString(),
+    }
+  }
   if (mode === 'postgres') {
     await ensurePgReady()
     const db = getPgPool()
-    const [tc, rc] = await Promise.all([
-      db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM sv_torrents'),
-      db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM sv_requests'),
+    const [tRes, rRes] = await Promise.all([
+      db.query<{ count: string; downloads: string }>(
+        `SELECT COUNT(*)::text AS count, COALESCE(SUM((payload->>'downloads')::int), 0)::text AS downloads FROM sv2_torrents`,
+      ),
+      db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM sv2_requests'),
     ])
     return {
       ok: true,
       service: 'seedvault-api',
       storage: 'postgres',
-      torrentCount: parseInt(tc.rows[0]?.count ?? '0', 10),
-      requestCount: parseInt(rc.rows[0]?.count ?? '0', 10),
+      torrentCount: parseInt(tRes.rows[0]?.count ?? '0', 10),
+      requestCount: parseInt(rRes.rows[0]?.count ?? '0', 10),
+      totalDownloads: parseInt(tRes.rows[0]?.downloads ?? '0', 10),
       timestamp: new Date().toISOString(),
     }
   }
@@ -259,105 +296,325 @@ export async function getHealth(): Promise<HealthResponse> {
     storage: mode,
     torrentCount: db.torrents.length,
     requestCount: db.requests.length,
+    totalDownloads: db.torrents.reduce((s, t) => s + (t.downloads ?? 0), 0),
     timestamp: new Date().toISOString(),
   }
 }
 
 export async function listTorrents(): Promise<TorrentEntry[]> {
   const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    const { resources } = await c.items
+      .query<StoredTorrent & { pk: string }>({
+        query: 'SELECT * FROM c WHERE c.pk = "torrent" ORDER BY c.uploadedIso DESC',
+      })
+      .fetchAll()
+    return resources.map(({ pk: _pk, ...rest }) => stripPrivate(rest as StoredTorrent))
+  }
+  if (mode === 'postgres') {
+    await ensurePgReady()
+    const res = await getPgPool().query<{ payload: StoredTorrent }>(
+      'SELECT payload FROM sv2_torrents ORDER BY uploaded_iso DESC',
+    )
+    return res.rows.map((r) => stripPrivate(r.payload))
+  }
+  const db = readLocalDb()
+  return [...db.torrents]
+    .sort((a, b) => b.uploadedIso.localeCompare(a.uploadedIso))
+    .map(stripPrivate)
+}
+
+async function getStoredTorrent(id: string): Promise<StoredTorrent | null> {
+  const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    try {
+      const { resource } = await c.item(id, 'torrent').read<StoredTorrent & { pk: string }>()
+      if (!resource) return null
+      const { pk: _pk, ...rest } = resource
+      return rest as StoredTorrent
+    } catch {
+      return null
+    }
+  }
+  if (mode === 'postgres') {
+    await ensurePgReady()
+    const res = await getPgPool().query<{ payload: StoredTorrent }>(
+      'SELECT payload FROM sv2_torrents WHERE id = $1',
+      [id],
+    )
+    return res.rows[0]?.payload ?? null
+  }
+  return readLocalDb().torrents.find((t) => t.id === id) ?? null
+}
+
+async function saveStoredTorrent(item: StoredTorrent, torrentBase64?: string): Promise<void> {
+  const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    await c.items.upsert({ ...item, pk: 'torrent' })
+    if (torrentBase64) {
+      await c.items.upsert({
+        id: `file:${item.id}`,
+        pk: 'torrent_file',
+        torrentId: item.id,
+        data: torrentBase64,
+      })
+    }
+    return
+  }
   if (mode === 'postgres') {
     await ensurePgReady()
     const db = getPgPool()
-    const [torrentsRes, commentsRes] = await Promise.all([
-      db.query<{ payload: Omit<TorrentEntry, 'comments'> }>(
-        'SELECT payload FROM sv_torrents ORDER BY uploaded_iso DESC, created_at DESC',
-      ),
-      db.query<{
-        id: string
-        torrent_id: string
-        author: string
-        trust: TorrentComment['trust']
-        posted_at: string
-        body: string
-      }>('SELECT id, torrent_id, author, trust, posted_at, body FROM sv_comments ORDER BY created_at ASC'),
-    ])
-
-    const byTorrent = new Map<string, TorrentComment[]>()
-    for (const row of commentsRes.rows) {
-      const list = byTorrent.get(row.torrent_id) ?? []
-      list.push({
-        id: row.id,
-        author: row.author,
-        trust: row.trust,
-        postedAt: row.posted_at,
-        body: row.body,
-      })
-      byTorrent.set(row.torrent_id, list)
+    await db.query(
+      `INSERT INTO sv2_torrents (id, info_hash, payload, uploaded_iso)
+       VALUES ($1, $2, $3::jsonb, $4)
+       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload`,
+      [item.id, item.infoHash, JSON.stringify(item), item.uploadedIso],
+    )
+    if (torrentBase64) {
+      await db.query(
+        `INSERT INTO sv2_files (torrent_id, data_base64)
+         VALUES ($1, $2)
+         ON CONFLICT (torrent_id) DO UPDATE SET data_base64 = EXCLUDED.data_base64`,
+        [item.id, torrentBase64],
+      )
     }
-
-    return torrentsRes.rows.map((row) => ({
-      ...row.payload,
-      comments: byTorrent.get(row.payload.id) ?? [],
-    }))
+    return
   }
+  const db = readLocalDb()
+  const idx = db.torrents.findIndex((t) => t.id === item.id)
+  if (idx === -1) db.torrents.unshift(item)
+  else db.torrents[idx] = item
+  if (torrentBase64) db.torrentFiles[item.id] = torrentBase64
+  writeLocalDb(db)
+}
 
-  return readLocalDb().torrents
+async function findByInfoHash(infoHash: string): Promise<StoredTorrent | null> {
+  const target = infoHash.toLowerCase()
+  const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    const { resources } = await c.items
+      .query<StoredTorrent & { pk: string }>({
+        query: 'SELECT * FROM c WHERE c.pk = "torrent" AND c.infoHash = @hash',
+        parameters: [{ name: '@hash', value: target }],
+      })
+      .fetchAll()
+    return resources[0] ?? null
+  }
+  if (mode === 'postgres') {
+    await ensurePgReady()
+    const res = await getPgPool().query<{ payload: StoredTorrent }>(
+      'SELECT payload FROM sv2_torrents WHERE info_hash = $1',
+      [target],
+    )
+    return res.rows[0]?.payload ?? null
+  }
+  return readLocalDb().torrents.find((t) => t.infoHash.toLowerCase() === target) ?? null
 }
 
 export async function getTorrent(id: string): Promise<TorrentEntry | null> {
-  const mode = resolveBackend()
-  if (mode === 'postgres') {
-    await ensurePgReady()
-    const db = getPgPool()
-    const torrentRes = await db.query<{ payload: Omit<TorrentEntry, 'comments'> }>(
-      'SELECT payload FROM sv_torrents WHERE id = $1',
-      [id],
-    )
-    if (torrentRes.rows.length === 0) return null
-    const commentsRes = await db.query<{
-      id: string
-      author: string
-      trust: TorrentComment['trust']
-      posted_at: string
-      body: string
-    }>('SELECT id, author, trust, posted_at, body FROM sv_comments WHERE torrent_id = $1 ORDER BY created_at ASC', [
-      id,
-    ])
-    return {
-      ...torrentRes.rows[0].payload,
-      comments: commentsRes.rows.map((c) => ({
-        id: c.id,
-        author: c.author,
-        trust: c.trust,
-        postedAt: c.posted_at,
-        body: c.body,
-      })),
-    }
-  }
-
-  const db = readLocalDb()
-  return db.torrents.find((t) => t.id === id) ?? null
+  const item = await getStoredTorrent(id)
+  return item ? stripPrivate(item) : null
 }
 
-export async function createTorrent(input: CreateTorrentInput): Promise<TorrentEntry> {
-  const entry = buildTorrentRecord(input)
+export async function getTorrentBinary(
+  id: string,
+): Promise<{ torrent: TorrentEntry; buffer: Buffer | null } | null> {
+  const item = await getStoredTorrent(id)
+  if (!item) return null
   const mode = resolveBackend()
+  let b64: string | null = null
 
-  if (mode === 'postgres') {
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    try {
+      const { resource } = await c.item(`file:${id}`, 'torrent_file').read<{ data?: string }>()
+      b64 = resource?.data ?? null
+    } catch {
+      b64 = null
+    }
+  } else if (mode === 'postgres') {
     await ensurePgReady()
-    const db = getPgPool()
-    const { comments: _comments, ...meta } = entry
-    await db.query(
-      'INSERT INTO sv_torrents (id, payload, uploaded_iso) VALUES ($1, $2::jsonb, $3)',
-      [entry.id, JSON.stringify(meta), entry.uploadedIso],
+    const res = await getPgPool().query<{ data_base64: string }>(
+      'SELECT data_base64 FROM sv2_files WHERE torrent_id = $1',
+      [id],
     )
-    return entry
+    b64 = res.rows[0]?.data_base64 ?? null
+  } else {
+    b64 = readLocalDb().torrentFiles[id] ?? null
   }
 
+  return {
+    torrent: stripPrivate(item),
+    buffer: b64 ? Buffer.from(b64, 'base64') : null,
+  }
+}
+
+export async function incrementDownload(id: string): Promise<TorrentEntry | null> {
+  const item = await getStoredTorrent(id)
+  if (!item) return null
+  item.downloads = (item.downloads ?? 0) + 1
+  await saveStoredTorrent(item)
+  return stripPrivate(item)
+}
+
+export async function createRealTorrent(
+  input: CreateTorrentInput,
+): Promise<{ torrent: TorrentEntry; deleteToken: string }> {
+  let infoHash = ''
+  let title = input.title?.trim() || ''
+  let sizeBytes = 0
+  let sizeLabel = ''
+  let files: TorrentEntry['files'] = []
+  let trackers: string[] = []
+  let pieceLength: number | undefined
+  let pieceCount: number | undefined
+  let hasTorrentFile = false
+  let torrentBase64: string | undefined
+  let sourceType: TorrentEntry['sourceType'] = 'magnet'
+
+  if (input.torrentBase64 && input.torrentBase64.trim()) {
+    const cleanB64 = input.torrentBase64.replace(/^data:[^;]+;base64,/, '').trim()
+    const buf = Buffer.from(cleanB64, 'base64')
+    if (buf.length > MAX_TORRENT_BYTES) {
+      throw new Error('.torrent file exceeds the 1.2 MB limit')
+    }
+    const parsed = parseTorrentBuffer(buf)
+    infoHash = parsed.infoHash
+    if (!title) title = parsed.name
+    sizeBytes = parsed.sizeBytes
+    sizeLabel = parsed.sizeLabel
+    files = parsed.files.slice(0, 60)
+    trackers = parsed.trackers.length > 0 ? parsed.trackers : PUBLIC_TRACKERS
+    pieceLength = parsed.pieceLength
+    pieceCount = parsed.pieceCount
+    hasTorrentFile = true
+    torrentBase64 = buf.toString('base64')
+    sourceType = input.sourceType === 'created' ? 'created' : 'uploaded'
+  } else if (input.magnetUri && input.magnetUri.trim()) {
+    const parsed = parseMagnetUri(input.magnetUri)
+    infoHash = parsed.infoHash
+    if (!title) title = parsed.name || infoHash
+    trackers = parsed.trackers.length > 0 ? parsed.trackers : PUBLIC_TRACKERS
+    sizeBytes =
+      typeof input.sizeBytes === 'number' && input.sizeBytes > 0
+        ? input.sizeBytes
+        : parsed.exactLength ?? 0
+    sizeLabel = input.sizeLabel?.trim() || (sizeBytes > 0 ? formatBytes(sizeBytes) : 'Unknown')
+    files = [{ path: title, sizeBytes: sizeBytes || undefined, size: sizeLabel }]
+    sourceType = 'magnet'
+  } else {
+    throw new Error('Provide either a real .torrent file or a valid magnet:? URI')
+  }
+
+  const existing = await findByInfoHash(infoHash)
+  if (existing) {
+    throw new DuplicateTorrentError(existing.id)
+  }
+
+  // Run live tracker scrape on publish (non-fatal if unreachable)
+  let scrape: ScrapeResult = {
+    seeders: null,
+    leechers: null,
+    completed: null,
+    scrapedAtIso: new Date().toISOString(),
+    trackerStatuses: [],
+  }
+  try {
+    scrape = await scrapeTrackers(infoHash, trackers)
+  } catch {
+    // keep null counts
+  }
+
+  const deleteToken = crypto.randomBytes(24).toString('hex')
+  const id = slugifyId(title)
+  const record: StoredTorrent = {
+    id,
+    title,
+    category: input.category,
+    subtags:
+      input.subtags && input.subtags.length > 0
+        ? input.subtags.map((s) => s.trim()).filter(Boolean).slice(0, 4)
+        : [sourceType === 'magnet' ? 'Magnet' : '.torrent'],
+    verified: false,
+    sizeBytes,
+    sizeLabel,
+    pieceLength,
+    pieceCount,
+    hasTorrentFile,
+    sourceType,
+    seeders: scrape.seeders,
+    leechers: scrape.leechers,
+    completed: scrape.completed,
+    downloads: 0,
+    lastScrapedIso: scrape.trackerStatuses.length > 0 ? scrape.scrapedAtIso : undefined,
+    trackerStatuses: scrape.trackerStatuses,
+    uploadedIso: new Date().toISOString(),
+    uploader: input.uploader?.trim() || 'anonymous',
+    infoHash,
+    magnetUri: buildMagnetUri(infoHash, title, trackers),
+    license: input.license?.trim() || 'Unspecified',
+    description: input.description.trim(),
+    files,
+    trackers,
+    comments: [],
+    deleteTokenHash: hashToken(deleteToken),
+  }
+
+  await saveStoredTorrent(record, torrentBase64)
+  return { torrent: stripPrivate(record), deleteToken }
+}
+
+export async function scrapeAndUpdateTorrent(id: string): Promise<TorrentEntry | null> {
+  const item = await getStoredTorrent(id)
+  if (!item) return null
+  const result = await scrapeTrackers(item.infoHash, item.trackers)
+  // Update counts when at least one tracker responded; preserve last statuses always
+  if (result.seeders !== null) item.seeders = result.seeders
+  if (result.leechers !== null) item.leechers = result.leechers
+  if (result.completed !== null) item.completed = result.completed
+  item.lastScrapedIso = result.scrapedAtIso
+  item.trackerStatuses = result.trackerStatuses
+  await saveStoredTorrent(item)
+  return stripPrivate(item)
+}
+
+export async function deleteTorrent(id: string, deleteToken: string): Promise<boolean> {
+  const item = await getStoredTorrent(id)
+  if (!item) return false
+  if (!item.deleteTokenHash || !deleteToken) {
+    throw new UnauthorizedDeleteError()
+  }
+  const provided = Buffer.from(hashToken(deleteToken), 'hex')
+  const stored = Buffer.from(item.deleteTokenHash, 'hex')
+  if (provided.length !== stored.length || !crypto.timingSafeEqual(provided, stored)) {
+    throw new UnauthorizedDeleteError()
+  }
+
+  const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    await c.item(id, 'torrent').delete()
+    try {
+      await c.item(`file:${id}`, 'torrent_file').delete()
+    } catch {
+      // may not have stored binary
+    }
+    return true
+  }
+  if (mode === 'postgres') {
+    await ensurePgReady()
+    await getPgPool().query('DELETE FROM sv2_torrents WHERE id = $1', [id])
+    return true
+  }
   const db = readLocalDb()
-  db.torrents.unshift(entry)
+  db.torrents = db.torrents.filter((t) => t.id !== id)
+  delete db.torrentFiles[id]
   writeLocalDb(db)
-  return entry
+  return true
 }
 
 export async function addComment(
@@ -365,104 +622,67 @@ export async function addComment(
   author: string,
   body: string,
 ): Promise<TorrentComment | null> {
+  const item = await getStoredTorrent(torrentId)
+  if (!item) return null
   const comment: TorrentComment = {
-    id: `c-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    author: author.trim() || 'guest_peer',
-    trust: 'Member',
-    postedAt: 'Just now',
+    id: `c-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    author: author.trim() || 'anonymous',
+    postedAtIso: new Date().toISOString(),
     body: body.trim(),
   }
-
-  const mode = resolveBackend()
-  if (mode === 'postgres') {
-    await ensurePgReady()
-    const db = getPgPool()
-    const exists = await db.query('SELECT 1 FROM sv_torrents WHERE id = $1', [torrentId])
-    if (exists.rows.length === 0) return null
-    await db.query(
-      'INSERT INTO sv_comments (id, torrent_id, author, trust, posted_at, body) VALUES ($1, $2, $3, $4, $5, $6)',
-      [comment.id, torrentId, comment.author, comment.trust, comment.postedAt, comment.body],
-    )
-    return comment
-  }
-
-  const db = readLocalDb()
-  const target = db.torrents.find((t) => t.id === torrentId)
-  if (!target) return null
-  target.comments.push(comment)
-  writeLocalDb(db)
+  item.comments.push(comment)
+  await saveStoredTorrent(item)
   return comment
 }
 
 export async function listRequests(): Promise<TorrentRequest[]> {
   const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    const { resources } = await c.items
+      .query<TorrentRequest & { pk: string }>({
+        query: 'SELECT * FROM c WHERE c.pk = "request" ORDER BY c.requestedAtIso DESC',
+      })
+      .fetchAll()
+    return resources.map(({ pk: _pk, ...r }) => r as TorrentRequest)
+  }
   if (mode === 'postgres') {
     await ensurePgReady()
-    const db = getPgPool()
-    const res = await db.query<{
-      id: string
-      title: string
-      category: TorrentRequest['category']
-      requested_by: string
-      requested_at: string
-      notes: string
-      votes: number
-      status: TorrentRequest['status']
-      bounty_label: string
-    }>(
-      'SELECT id, title, category, requested_by, requested_at, notes, votes, status, bounty_label FROM sv_requests ORDER BY created_at DESC',
+    const res = await getPgPool().query<{ payload: TorrentRequest }>(
+      'SELECT payload FROM sv2_requests ORDER BY created_iso DESC',
     )
-    return res.rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      category: r.category,
-      requestedBy: r.requested_by,
-      requestedAt: r.requested_at,
-      notes: r.notes,
-      votes: r.votes,
-      status: r.status,
-      bountyLabel: r.bounty_label,
-    }))
+    return res.rows.map((r) => r.payload)
   }
-
-  return readLocalDb().requests
+  return [...readLocalDb().requests].sort((a, b) =>
+    b.requestedAtIso.localeCompare(a.requestedAtIso),
+  )
 }
 
 export async function createRequest(input: CreateRequestInput): Promise<TorrentRequest> {
   const req: TorrentRequest = {
-    id: `req-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: `req-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
     title: input.title.trim(),
     category: input.category,
-    requestedBy: input.requestedBy?.trim() || 'community_member',
-    requestedAt: 'Just now',
-    notes: input.notes?.trim() || 'Prefer verified checksums and open-license distribution.',
+    requestedBy: input.requestedBy?.trim() || 'anonymous',
+    requestedAtIso: new Date().toISOString(),
+    notes: input.notes?.trim() || '',
     votes: 1,
     status: 'Open',
-    bountyLabel: input.bountyLabel?.trim() || '1.5x Ratio',
   }
-
   const mode = resolveBackend()
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    await c.items.upsert({ ...req, pk: 'request' })
+    return req
+  }
   if (mode === 'postgres') {
     await ensurePgReady()
-    const db = getPgPool()
-    await db.query(
-      `INSERT INTO sv_requests (id, title, category, requested_by, requested_at, notes, votes, status, bounty_label)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        req.id,
-        req.title,
-        req.category,
-        req.requestedBy,
-        req.requestedAt,
-        req.notes,
-        req.votes,
-        req.status,
-        req.bountyLabel,
-      ],
+    await getPgPool().query(
+      'INSERT INTO sv2_requests (id, payload, created_iso) VALUES ($1, $2::jsonb, $3)',
+      [req.id, JSON.stringify(req), req.requestedAtIso],
     )
     return req
   }
-
   const db = readLocalDb()
   db.requests.unshift(req)
   writeLocalDb(db)
@@ -475,42 +695,45 @@ export async function toggleRequestVote(
 ): Promise<TorrentRequest | null> {
   const safeDelta = delta < 0 ? -1 : 1
   const mode = resolveBackend()
-
+  if (mode === 'cosmos') {
+    const c = await getCosmosContainer()
+    try {
+      const { resource } = await c.item(id, 'request').read<TorrentRequest & { pk: string }>()
+      if (!resource) return null
+      const updated: TorrentRequest = {
+        id: resource.id,
+        title: resource.title,
+        category: resource.category,
+        requestedBy: resource.requestedBy,
+        requestedAtIso: resource.requestedAtIso,
+        notes: resource.notes,
+        votes: Math.max(0, (resource.votes ?? 0) + safeDelta),
+        status: resource.status,
+      }
+      await c.items.upsert({ ...updated, pk: 'request' })
+      return updated
+    } catch {
+      return null
+    }
+  }
   if (mode === 'postgres') {
     await ensurePgReady()
     const db = getPgPool()
-    const res = await db.query<{
-      id: string
-      title: string
-      category: TorrentRequest['category']
-      requested_by: string
-      requested_at: string
-      notes: string
-      votes: number
-      status: TorrentRequest['status']
-      bounty_label: string
-    }>(
-      `UPDATE sv_requests
-       SET votes = GREATEST(0, votes + $2)
-       WHERE id = $1
-       RETURNING id, title, category, requested_by, requested_at, notes, votes, status, bounty_label`,
-      [id, safeDelta],
+    const cur = await db.query<{ payload: TorrentRequest }>(
+      'SELECT payload FROM sv2_requests WHERE id = $1',
+      [id],
     )
-    if (res.rows.length === 0) return null
-    const r = res.rows[0]
-    return {
-      id: r.id,
-      title: r.title,
-      category: r.category,
-      requestedBy: r.requested_by,
-      requestedAt: r.requested_at,
-      notes: r.notes,
-      votes: r.votes,
-      status: r.status,
-      bountyLabel: r.bounty_label,
+    if (!cur.rows[0]) return null
+    const updated = {
+      ...cur.rows[0].payload,
+      votes: Math.max(0, cur.rows[0].payload.votes + safeDelta),
     }
+    await db.query('UPDATE sv2_requests SET payload = $2::jsonb WHERE id = $1', [
+      id,
+      JSON.stringify(updated),
+    ])
+    return updated
   }
-
   const db = readLocalDb()
   const target = db.requests.find((r) => r.id === id)
   if (!target) return null

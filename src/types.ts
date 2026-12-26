@@ -6,24 +6,34 @@ export type Category =
   | 'Music & Audio'
   | 'Books & Docs'
 
-export type NavView = 'browse' | 'trending' | 'top100' | 'requests' | 'upload'
+export type NavView = 'browse' | 'top' | 'requests' | 'upload'
 
-export type UploaderTrust = 'Core' | 'Verified' | 'Member'
+export type SortKey = 'seeders' | 'newest' | 'size' | 'downloads' | 'leechers'
 
-export type SortKey = 'seeders' | 'newest' | 'size' | 'leechers' | 'completed'
+export type StatusFilter = 'all' | 'verified' | 'has_torrent'
 
-export type StatusFilter = 'all' | 'verified' | 'freeleech'
+export type TorrentSourceType = 'official' | 'uploaded' | 'created' | 'magnet'
+
+export interface TrackerStatus {
+  url: string
+  status: 'online' | 'offline'
+  seeders?: number
+  leechers?: number
+  completed?: number
+  latencyMs?: number
+  error?: string
+}
 
 export interface TorrentFile {
   path: string
+  sizeBytes?: number
   size: string
 }
 
 export interface TorrentComment {
   id: string
   author: string
-  trust: UploaderTrust
-  postedAt: string
+  postedAtIso: string
   body: string
 }
 
@@ -33,17 +43,21 @@ export interface TorrentEntry {
   category: Category
   subtags: string[]
   verified: boolean
-  freeleech: boolean
-  featured?: boolean
   sizeBytes: number
   sizeLabel: string
-  seeders: number
-  leechers: number
-  completed: number
-  uploadedAt: string
+  pieceLength?: number
+  pieceCount?: number
+  hasTorrentFile: boolean
+  sourceTorrentUrl?: string
+  sourceType: TorrentSourceType
+  seeders: number | null
+  leechers: number | null
+  completed: number | null
+  downloads: number
+  lastScrapedIso?: string
+  trackerStatuses?: TrackerStatus[]
   uploadedIso: string
   uploader: string
-  uploaderTrust: UploaderTrust
   infoHash: string
   magnetUri: string
   license: string
@@ -51,9 +65,6 @@ export interface TorrentEntry {
   files: TorrentFile[]
   trackers: string[]
   comments: TorrentComment[]
-  trendingScore: number
-  speedMbps: number
-  peerActivity: number[]
 }
 
 export interface TorrentRequest {
@@ -61,10 +72,9 @@ export interface TorrentRequest {
   title: string
   category: Category
   requestedBy: string
-  requestedAt: string
+  requestedAtIso: string
   notes: string
   votes: number
   status: 'Open' | 'Filled'
-  bountyLabel: string
   upvoted?: boolean
 }

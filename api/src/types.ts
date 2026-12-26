@@ -6,20 +6,30 @@ export type Category =
   | 'Music & Audio'
   | 'Books & Docs'
 
-export type UploaderTrust = 'Core' | 'Verified' | 'Member'
+export type StorageBackend = 'cosmos' | 'postgres' | 'file' | 'memory'
 
-export type StorageBackend = 'postgres' | 'file' | 'memory'
+export type TorrentSourceType = 'official' | 'uploaded' | 'created' | 'magnet'
+
+export interface TrackerStatus {
+  url: string
+  status: 'online' | 'offline'
+  seeders?: number
+  leechers?: number
+  completed?: number
+  latencyMs?: number
+  error?: string
+}
 
 export interface TorrentFile {
   path: string
+  sizeBytes?: number
   size: string
 }
 
 export interface TorrentComment {
   id: string
   author: string
-  trust: UploaderTrust
-  postedAt: string
+  postedAtIso: string
   body: string
 }
 
@@ -29,17 +39,21 @@ export interface TorrentEntry {
   category: Category
   subtags: string[]
   verified: boolean
-  freeleech: boolean
-  featured?: boolean
   sizeBytes: number
   sizeLabel: string
-  seeders: number
-  leechers: number
-  completed: number
-  uploadedAt: string
+  pieceLength?: number
+  pieceCount?: number
+  hasTorrentFile: boolean
+  sourceTorrentUrl?: string
+  sourceType: TorrentSourceType
+  seeders: number | null
+  leechers: number | null
+  completed: number | null
+  downloads: number
+  lastScrapedIso?: string
+  trackerStatuses?: TrackerStatus[]
   uploadedIso: string
   uploader: string
-  uploaderTrust: UploaderTrust
   infoHash: string
   magnetUri: string
   license: string
@@ -47,9 +61,6 @@ export interface TorrentEntry {
   files: TorrentFile[]
   trackers: string[]
   comments: TorrentComment[]
-  trendingScore: number
-  speedMbps: number
-  peerActivity: number[]
 }
 
 export interface TorrentRequest {
@@ -57,25 +68,24 @@ export interface TorrentRequest {
   title: string
   category: Category
   requestedBy: string
-  requestedAt: string
+  requestedAtIso: string
   notes: string
   votes: number
   status: 'Open' | 'Filled'
-  bountyLabel: string
 }
 
 export interface CreateTorrentInput {
-  title: string
+  torrentBase64?: string
+  magnetUri?: string
+  title?: string
   category: Category
-  sizeBytes: number
-  sizeLabel: string
+  sizeBytes?: number
+  sizeLabel?: string
   subtags?: string[]
-  freeleech?: boolean
   uploader?: string
-  infoHash?: string
   license?: string
   description: string
-  files?: TorrentFile[]
+  sourceType?: TorrentSourceType
 }
 
 export interface CreateRequestInput {
@@ -83,7 +93,6 @@ export interface CreateRequestInput {
   category: Category
   requestedBy?: string
   notes?: string
-  bountyLabel?: string
 }
 
 export interface HealthResponse {
@@ -92,5 +101,6 @@ export interface HealthResponse {
   storage: StorageBackend
   torrentCount: number
   requestCount: number
+  totalDownloads: number
   timestamp: string
 }

@@ -6,43 +6,40 @@ interface StatsStripProps {
 }
 
 export function StatsStrip({ torrents }: StatsStripProps) {
-  const totalSeeders = torrents.reduce((sum, t) => sum + t.seeders, 0)
-  const totalLeechers = torrents.reduce((sum, t) => sum + t.leechers, 0)
-  const totalBytes = torrents.reduce((sum, t) => sum + t.sizeBytes, 0)
-  const verifiedCount = torrents.filter((t) => t.verified).length
-  const uniqueUploaders = new Set(
-    torrents.filter((t) => t.uploaderTrust !== 'Member').map((t) => t.uploader),
-  ).size
+  const knownSeeders = torrents.filter((t) => typeof t.seeders === 'number')
+  const totalSeeders = knownSeeders.reduce((sum, t) => sum + (t.seeders ?? 0), 0)
+  const knownLeechers = torrents.filter((t) => typeof t.leechers === 'number')
+  const totalLeechers = knownLeechers.reduce((sum, t) => sum + (t.leechers ?? 0), 0)
+  const totalBytes = torrents.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0)
+  const totalDownloads = torrents.reduce((sum, t) => sum + (t.downloads ?? 0), 0)
+  const withFiles = torrents.filter((t) => t.hasTorrentFile).length
 
   const cards = [
     {
       label: 'Indexed torrents',
       value: formatNumber(torrents.length),
-      meta: `${verifiedCount} verified`,
+      meta: `${withFiles} with .torrent`,
     },
     {
-      label: 'Active seeders',
-      value: formatCompact(totalSeeders),
-      meta: `${formatCompact(totalLeechers)} leechers`,
+      label: 'Live seeders',
+      value: knownSeeders.length > 0 ? formatCompact(totalSeeders) : '—',
+      meta: knownLeechers.length > 0 ? `${formatCompact(totalLeechers)} leechers` : 'Unscraped',
       valueClass: 'text-[var(--seeders)]',
     },
     {
-      label: 'Swarm volume',
-      value: formatBytes(totalBytes),
-      meta: 'Open & PD media',
+      label: 'Total size',
+      value: totalBytes > 0 ? formatBytes(totalBytes) : '—',
+      meta: 'Verified files',
     },
     {
-      label: 'Verified uploaders',
-      value: formatNumber(uniqueUploaders),
-      meta: 'Core mirrors',
+      label: 'Downloads',
+      value: formatNumber(totalDownloads),
+      meta: 'Magnet & .torrent',
     },
   ]
 
   return (
-    <section
-      aria-label="Directory statistics"
-      className="grid grid-cols-2 gap-3 lg:grid-cols-4"
-    >
+    <section aria-label="Directory statistics" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {cards.map((card) => (
         <div
           key={card.label}

@@ -1,63 +1,50 @@
 # SeedVault
 
-Community-verified open-source and public-domain BitTorrent directory built with **React**, **TypeScript**, **Vite**, **Tailwind CSS v4**, and an **Azure Functions v4 (`api/`)** serverless backend designed for **\$0.00 Azure for Students credit burn**.
+100% real, zero-dummy BitTorrent directory built with **React**, **TypeScript**, **Vite**, **Tailwind CSS v4**, **Azure Functions v4 (`api/`)**, and **Azure Cosmos DB Always Free Tier** (`400 RU/s`, `25 GB`, **\$0.00/month forever**).
 
-- **Live Preview (GitHub Pages — static + `localStorage`):** https://ariful-islam010.github.io/seedvault/
+- **Live Azure Site (Full-Stack + Cosmos DB Free):** https://blue-forest-048babe00.5.azurestaticapps.net
+- **GitHub Pages (Static Fallback):** https://ariful-islam010.github.io/seedvault/
 - **Repository:** https://github.com/Ariful-Islam010/seedvault
 
-## Architecture
+## Real Functionality (Zero Dummy Data)
 
-- **Frontend (`src/`):** Responsive dark/light tracker UI, live search (`/` shortcut), category & status filtering, desktop scrollable data table, mobile stacked cards, accessible Swarm Health detail drawer, Requests board, and Upload form.
-- **Backend (`api/`):** Azure Functions v4 (Node.js 20 / TypeScript) HTTP API serving `/api/*`:
-  - `GET /api/health` — Returns backend status and active storage engine (`postgres` | `file` | `memory`).
-  - `GET /api/torrents` & `POST /api/torrents` — List and publish torrent entries.
-  - `GET /api/torrents/{id}` — Fetch single torrent with comments.
-  - `POST /api/torrents/{id}/comments` — Post a comment to a torrent.
-  - `GET /api/requests` & `POST /api/requests` — List and submit community requests.
-  - `POST /api/requests/{id}/vote` — Upvote or remove an upvote (`{ "delta": 1 | -1 }`).
-- **Pluggable Storage (`api/src/store.ts`):**
-  - If `DATABASE_URL` is set → **PostgreSQL** (auto-creates `sv_torrents`, `sv_comments`, `sv_requests` tables and seeds data on first request).
-  - If `DATABASE_URL` is unset (local dev) → **Local JSON file** (`api/.data/db.json`).
-  - If filesystem is read-only (Azure serverless without DB yet) → **In-memory** seeded catalog so `/api/*` works out-of-the-box with zero errors.
-- **Graceful Fallback:** On GitHub Pages (static hosting without `/api/*`), the frontend automatically falls back to browser `localStorage`, keeping uploads, comments, and upvotes persistent across reloads.
+1. **Upload real `.torrent` files** — Client-side BEP-3 bencode parser previews the exact SHA-1 infohash, file tree, piece size, piece count, and embedded trackers before uploading the actual binary to Cosmos DB.
+2. **Create real `.torrent` files in your browser** — Select any local file(s) from phone or PC; Web Crypto SHA-1 hashes pieces directly on your device, outputs a real downloadable `.torrent` file you can seed in qBittorrent/Flud/LibreTorrent, and publishes it to SeedVault.
+3. **Add real Magnet URIs** — Supports both 40-char hex and 32-char Base32 `urn:btih:` hashes, extracts trackers, rejects duplicates (`HTTP 409`), and scrapes live trackers automatically.
+4. **Real downloads** — `GET /api/torrents/{id}/download` streams genuine `application/x-bittorrent` binaries, while **Open Magnet** launches your installed BitTorrent client directly via `magnet:`. Both update the real download counter in Cosmos DB.
+5. **Live tracker scraping** — `POST /api/torrents/{id}/scrape` queries real HTTP/HTTPS (BEP-48) and UDP (BEP-15) trackers for live seeders, leechers, completed snapshots, and latency.
+6. **Verified official starter catalog** — Seeded strictly with real official `.torrent` files from Ubuntu, Debian, and Blender Foundation (Internet Archive) fetched via [`scripts/fetch-real-torrents.mjs`](scripts/fetch-real-torrents.mjs).
+7. **Owner delete tokens** — Uploading returns a random delete token saved in your browser so you can permanently remove your own uploads (`DELETE /api/torrents/{id}` with `X-Delete-Token`).
+
+## API Endpoints (`/api/*`)
+
+- `GET /api/health`
+- `GET /api/torrents`
+- `POST /api/torrents` (`torrentBase64` or `magnetUri`)
+- `GET /api/torrents/{id}`
+- `DELETE /api/torrents/{id}` (requires `X-Delete-Token`)
+- `GET /api/torrents/{id}/download` (real `application/x-bittorrent` binary)
+- `POST /api/torrents/{id}/magnet-hit`
+- `POST /api/torrents/{id}/scrape` (live tracker scrape)
+- `POST /api/torrents/{id}/comments`
+- `GET /api/requests`, `POST /api/requests`, `POST /api/requests/{id}/vote`
 
 ## Local Full-Stack Development
 
 ```bash
-# Terminal 1: Start the API backend on http://127.0.0.1:7071
+# Terminal 1: Start API backend on http://127.0.0.1:7071
 cd api
 npm install
 npm run dev
 
-# Terminal 2: Start Vite dev server (proxies /api -> localhost:7071)
+# Terminal 2: Start Vite dev server (proxies /api -> 127.0.0.1:7071)
 cd ..
 npm install
 npm run dev
 ```
 
-## Deploy on Azure for Students (\$0 Credit Burn)
+## Azure Always-Free Hosting (\$0.00 Student Credit Burn)
 
-Both the frontend and `api/` Azure Functions backend run inside **Azure Static Web Apps Free (`F0`)** — **\$0.00/month forever** with **zero student credit consumption**:
-
-1. Open [Azure Portal](https://portal.azure.com) → **Create a resource** → **Static Web App**.
-2. Select your **Azure for Students** subscription and choose **Hosting plan: Free (F0)** — *never choose Standard*.
-3. Under **Deployment details**, select **GitHub** and pick:
-   - Repository: `Ariful-Islam010/seedvault`
-   - Branch: `main`
-   - Build Presets: **React** (or Custom)
-   - App location: `/`
-   - Api location: `api`
-   - Output location: `dist`
-4. Click **Review + create** → **Create**.
-   - If you already created the app manually, copy its **Deployment Token** and save it in GitHub → **Settings → Secrets and variables → Actions** as `AZURE_STATIC_WEB_APPS_API_TOKEN`, then run **Azure Static Web Apps CI/CD** from the Actions tab.
-
-### Optional: Permanent PostgreSQL Database (\$0 / Free Forever)
-
-To keep uploads, comments, and votes permanently across all users and serverless restarts without spending Azure credits:
-
-1. Create a free PostgreSQL database on [Neon](https://neon.tech) or [Supabase](https://supabase.com) (both offer \$0 free tiers with no credit card).
-2. Copy the PostgreSQL connection string (`postgresql://...`).
-3. In your Azure Static Web App → **Settings → Environment variables**, add:
-   - Name: `DATABASE_URL`
-   - Value: your `postgresql://...` connection string
-4. Click **Apply**. The backend automatically creates tables, seeds the 28 legal entries, and switches the sidebar indicator to **`API · Postgres · Online`**.
+GitHub Actions automatically provisions and deploys:
+- **Azure Static Web Apps (`Free F0`)** — frontend (`dist/`) + serverless Azure Functions v4 (`api/`)
+- **Azure Cosmos DB (`--enable-free-tier true`, `400 RU/s`, `25 GB`)** — permanent database with zero credit usage

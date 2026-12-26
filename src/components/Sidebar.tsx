@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import {
   Compass,
-  Flame,
   Trophy,
   MessageSquarePlus,
   Upload,
@@ -9,7 +8,7 @@ import {
 } from 'lucide-react'
 import type { Category, NavView } from '../types'
 import { CATEGORIES } from '../data/torrents'
-import { CATEGORY_META } from '../utils/format'
+import { CATEGORY_META, formatCompact } from '../utils/format'
 import type { BackendStatus } from '../utils/api'
 
 interface SidebarProps {
@@ -17,6 +16,7 @@ interface SidebarProps {
   selectedCategory: Category | 'All'
   categoryCounts: Record<Category, number>
   totalCount: number
+  totalDownloads: number
   backendStatus: BackendStatus
   mobileOpen: boolean
   onCloseMobile: () => void
@@ -26,8 +26,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: { id: NavView; label: string; icon: typeof Compass }[] = [
   { id: 'browse', label: 'Browse', icon: Compass },
-  { id: 'trending', label: 'Trending', icon: Flame },
-  { id: 'top100', label: 'Top 100', icon: Trophy },
+  { id: 'top', label: 'Top Seeded', icon: Trophy },
   { id: 'requests', label: 'Requests', icon: MessageSquarePlus },
   { id: 'upload', label: 'Upload', icon: Upload },
 ]
@@ -58,6 +57,7 @@ function SidebarContent({
   selectedCategory,
   categoryCounts,
   totalCount,
+  totalDownloads,
   backendStatus,
   onSelectView,
   onSelectCategory,
@@ -65,18 +65,19 @@ function SidebarContent({
   showCloseButton,
 }: Omit<SidebarProps, 'mobileOpen'> & { showCloseButton?: boolean }) {
   const backendLabel =
-    backendStatus === 'postgres'
-      ? 'API · Postgres'
-      : backendStatus === 'file'
-        ? 'API · Local DB'
-        : backendStatus === 'memory'
-          ? 'API · Memory'
-          : 'Static · Local'
+    backendStatus === 'cosmos'
+      ? 'Cosmos DB'
+      : backendStatus === 'postgres'
+        ? 'PostgreSQL'
+        : backendStatus === 'file'
+          ? 'Local DB'
+          : backendStatus === 'memory'
+            ? 'API Memory'
+            : 'Offline Cache'
   const isApiLive = backendStatus !== 'local'
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-deep)] text-[var(--text-primary)]">
-      {/* Brand Header */}
       <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4">
         <button
           type="button"
@@ -105,7 +106,6 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Scrollable Navigation */}
       <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-4">
         <div className="space-y-1">
           {NAV_ITEMS.map((item) => {
@@ -137,7 +137,6 @@ function SidebarContent({
           })}
         </div>
 
-        {/* Categories */}
         <div className="mt-6">
           <div className="mb-2 px-2.5 text-[12px] font-medium text-[var(--text-muted)]">
             Categories
@@ -213,7 +212,7 @@ function SidebarContent({
         </div>
       </nav>
 
-      {/* Quiet Tracker & Backend Status Footer */}
+      {/* Real Database & Live Metrics Footer */}
       <div className="shrink-0 border-t border-[var(--border-hairline)] p-4">
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3">
           <div className="flex items-center justify-between gap-2 text-[12px]">
@@ -228,17 +227,19 @@ function SidebarContent({
               {backendLabel}
             </span>
             <span className="font-mono text-[var(--text-muted)]">
-              {isApiLive ? 'Online' : 'Offline'}
+              {isApiLive ? 'Live' : 'Local'}
             </span>
           </div>
           <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-[var(--border-hairline)] pt-2.5 text-[12px]">
             <div>
-              <div className="text-[var(--text-muted)]">DHT nodes</div>
-              <div className="font-mono text-[var(--text-primary)]">14.2k</div>
+              <div className="text-[var(--text-muted)]">Torrents</div>
+              <div className="font-mono text-[var(--text-primary)]">{totalCount}</div>
             </div>
             <div>
-              <div className="text-[var(--text-muted)]">Demo ratio</div>
-              <div className="font-mono text-[var(--seeders)]">2.41</div>
+              <div className="text-[var(--text-muted)]">Downloads</div>
+              <div className="font-mono text-[var(--seeders)]">
+                {formatCompact(totalDownloads)}
+              </div>
             </div>
           </div>
         </div>
@@ -267,12 +268,10 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <>
-      {/* Desktop fixed left rail */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[248px] lg:flex-col lg:border-r lg:border-[var(--border-hairline)]">
         <SidebarContent {...props} />
       </aside>
 
-      {/* Mobile off-canvas drawer */}
       {mobileOpen && (
         <div
           id="mobile-nav-drawer"

@@ -12,6 +12,7 @@
     "start": "node dist/localServer.js"
   },
   "dependencies": {
+    "@azure/cosmos": "^4.10.4",
     "@azure/functions": "^4.6.0",
     "pg": "^8.13.1"
   },

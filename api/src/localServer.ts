@@ -2,13 +2,19 @@ import * as http from 'node:http'
 import { CATEGORIES } from './seed'
 import {
   addComment,
+  createRealTorrent,
   createRequest,
-  createTorrent,
+  deleteTorrent,
+  DuplicateTorrentError,
   getHealth,
   getTorrent,
+  getTorrentBinary,
+  incrementDownload,
   listRequests,
   listTorrents,
+  scrapeAndUpdateTorrent,
   toggleRequestVote,
+  UnauthorizedDeleteError,
 } from './store'
 import type { Category, CreateRequestInput, CreateTorrentInput } from './types'
 
@@ -21,29 +27,45 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,X-Delete-Token',
   })
   res.end(JSON.stringify(body))
 }
 
 function readBody<T>(req: http.IncomingMessage): Promise<T | null> {
   return new Promise((resolve) => {
-    let raw = ''
-    req.on('data', (chunk) => {
-      raw += String(chunk)
-      if (raw.length > 1_000_000) req.destroy()
+    const chunks: Buffer[] = []
+    let total = 0
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length
+      if (total > 2_500_000) {
+        req.destroy()
+        resolve(null)
+        return
+      }
+      chunks.push(chunk)
     })
     req.on('end', () => {
-      if (!raw) return resolve(null)
+      if (chunks.length === 0) return resolve(null)
       try {
-        resolve(JSON.parse(raw) as T)
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T)
       } catch {
         resolve(null)
       }
     })
     req.on('error', () => resolve(null))
   })
+}
+
+function safeFileSlug(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 72) || 'seedvault-release'
+  )
 }
 
 const server = http.createServer(async (req, res) => {
@@ -68,42 +90,70 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/torrents') {
       const body = await readBody<Partial<CreateTorrentInput>>(req)
       if (!body) return sendJson(res, 400, { error: 'Invalid JSON payload' })
-      if (!body.title || body.title.trim().length < 4) {
-        return sendJson(res, 400, { error: 'Title must be at least 4 characters' })
-      }
       if (!body.category || !VALID_CATEGORIES.has(body.category)) {
-        return sendJson(res, 400, { error: 'Invalid category' })
+        return sendJson(res, 400, { error: 'Valid category is required' })
       }
-      if (typeof body.sizeBytes !== 'number' || body.sizeBytes <= 0 || !body.sizeLabel) {
-        return sendJson(res, 400, { error: 'Valid sizeBytes and sizeLabel are required' })
+      if (!body.torrentBase64 && !body.magnetUri) {
+        return sendJson(res, 400, { error: 'Provide either a real .torrent file or a valid magnet:? URI' })
       }
-      if (!body.description || body.description.trim().length < 12) {
-        return sendJson(res, 400, { error: 'Description must be at least 12 characters' })
+      if (!body.description || body.description.trim().length < 6) {
+        return sendJson(res, 400, { error: 'Provide a short description (at least 6 characters)' })
       }
-      if (body.infoHash && body.infoHash.trim() && !/^[a-f0-9]{40}$/i.test(body.infoHash.trim())) {
-        return sendJson(res, 400, { error: 'SHA-1 infoHash must be 40 hex characters' })
-      }
-      const created = await createTorrent({
+      const created = await createRealTorrent({
+        torrentBase64: body.torrentBase64,
+        magnetUri: body.magnetUri,
         title: body.title,
         category: body.category as Category,
         sizeBytes: body.sizeBytes,
         sizeLabel: body.sizeLabel,
         subtags: Array.isArray(body.subtags) ? body.subtags : undefined,
-        freeleech: body.freeleech,
         uploader: body.uploader,
-        infoHash: body.infoHash,
         license: body.license,
         description: body.description,
-        files: Array.isArray(body.files) ? body.files : undefined,
+        sourceType: body.sourceType,
       })
       return sendJson(res, 201, created)
     }
 
-    const torrentDetailMatch = pathname.match(/^\/api\/torrents\/([^/]+)$/)
-    if (method === 'GET' && torrentDetailMatch) {
-      const item = await getTorrent(decodeURIComponent(torrentDetailMatch[1]))
-      if (!item) return sendJson(res, 404, { error: 'Torrent not found' })
-      return sendJson(res, 200, item)
+    const downloadMatch = pathname.match(/^\/api\/torrents\/([^/]+)\/download$/)
+    if (method === 'GET' && downloadMatch) {
+      const id = decodeURIComponent(downloadMatch[1])
+      const result = await getTorrentBinary(id)
+      if (!result) return sendJson(res, 404, { error: 'Torrent not found' })
+      if (!result.buffer && result.torrent.sourceTorrentUrl) {
+        await incrementDownload(id)
+        res.writeHead(302, { Location: result.torrent.sourceTorrentUrl })
+        res.end()
+        return
+      }
+      if (!result.buffer) {
+        return sendJson(res, 404, { error: 'No .torrent file stored for this magnet-only entry' })
+      }
+      await incrementDownload(id)
+      const filename = `${safeFileSlug(result.torrent.title)}.torrent`
+      res.writeHead(200, {
+        'Content-Type': 'application/x-bittorrent',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': String(result.buffer.length),
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+      })
+      res.end(result.buffer)
+      return
+    }
+
+    const magnetHitMatch = pathname.match(/^\/api\/torrents\/([^/]+)\/magnet-hit$/)
+    if (method === 'POST' && magnetHitMatch) {
+      const updated = await incrementDownload(decodeURIComponent(magnetHitMatch[1]))
+      if (!updated) return sendJson(res, 404, { error: 'Torrent not found' })
+      return sendJson(res, 200, { id: updated.id, downloads: updated.downloads })
+    }
+
+    const scrapeMatch = pathname.match(/^\/api\/torrents\/([^/]+)\/scrape$/)
+    if (method === 'POST' && scrapeMatch) {
+      const updated = await scrapeAndUpdateTorrent(decodeURIComponent(scrapeMatch[1]))
+      if (!updated) return sendJson(res, 404, { error: 'Torrent not found' })
+      return sendJson(res, 200, updated)
     }
 
     const commentMatch = pathname.match(/^\/api\/torrents\/([^/]+)\/comments$/)
@@ -119,6 +169,19 @@ const server = http.createServer(async (req, res) => {
       )
       if (!created) return sendJson(res, 404, { error: 'Torrent not found' })
       return sendJson(res, 201, created)
+    }
+
+    const torrentDetailMatch = pathname.match(/^\/api\/torrents\/([^/]+)$/)
+    if (method === 'GET' && torrentDetailMatch) {
+      const item = await getTorrent(decodeURIComponent(torrentDetailMatch[1]))
+      if (!item) return sendJson(res, 404, { error: 'Torrent not found' })
+      return sendJson(res, 200, item)
+    }
+    if (method === 'DELETE' && torrentDetailMatch) {
+      const token = String(req.headers['x-delete-token'] ?? '')
+      const removed = await deleteTorrent(decodeURIComponent(torrentDetailMatch[1]), token)
+      if (!removed) return sendJson(res, 404, { error: 'Torrent not found' })
+      return sendJson(res, 200, { ok: true })
     }
 
     if (method === 'GET' && pathname === '/api/requests') {
@@ -138,7 +201,6 @@ const server = http.createServer(async (req, res) => {
         category: body.category as Category,
         requestedBy: body.requestedBy,
         notes: body.notes,
-        bountyLabel: body.bountyLabel,
       })
       return sendJson(res, 201, created)
     }
@@ -154,6 +216,18 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, 404, { error: 'Not found' })
   } catch (err) {
+    if (err instanceof DuplicateTorrentError) {
+      return sendJson(res, 409, { error: err.message, existingId: err.existingId })
+    }
+    if (err instanceof UnauthorizedDeleteError) {
+      return sendJson(res, 403, { error: err.message })
+    }
+    if (
+      err instanceof Error &&
+      /invalid|missing|magnet|torrent|limit|bencode|unterminated|truncated/i.test(err.message)
+    ) {
+      return sendJson(res, 400, { error: err.message })
+    }
     console.error('Local API error:', err)
     sendJson(res, 500, { error: 'Internal server error' })
   }

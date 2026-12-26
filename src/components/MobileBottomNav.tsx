@@ -1,4 +1,4 @@
-import { Compass, Flame, Trophy, Upload } from 'lucide-react'
+import { Compass, MessageSquarePlus, Trophy, Upload } from 'lucide-react'
 import type { NavView } from '../types'
 
 interface MobileBottomNavProps {
@@ -8,8 +8,8 @@ interface MobileBottomNavProps {
 
 const ITEMS: { id: NavView; label: string; icon: typeof Compass }[] = [
   { id: 'browse', label: 'Browse', icon: Compass },
-  { id: 'trending', label: 'Trending', icon: Flame },
-  { id: 'top100', label: 'Top 100', icon: Trophy },
+  { id: 'top', label: 'Top', icon: Trophy },
+  { id: 'requests', label: 'Requests', icon: MessageSquarePlus },
   { id: 'upload', label: 'Upload', icon: Upload },
 ]
 

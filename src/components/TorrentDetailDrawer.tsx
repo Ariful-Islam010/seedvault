@@ -3,26 +3,37 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileText,
+  Loader2,
   Magnet,
   Radio,
+  RefreshCw,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react'
 import type { TorrentEntry } from '../types'
 import {
   CATEGORY_META,
   copyToClipboard,
-  downloadTorrentMetadata,
+  formatBytes,
   formatNumber,
+  formatRelativeTime,
   getHealthPercent,
 } from '../utils/format'
+import { getDownloadUrl } from '../utils/api'
 
 interface TorrentDetailDrawerProps {
   torrent: TorrentEntry | null
+  apiConnected: boolean
+  canDelete: boolean
   onClose: () => void
   onCopyMagnet: (torrent: TorrentEntry) => void
-  onAddComment: (torrentId: string, author: string, body: string) => void
+  onOpenMagnet: (torrent: TorrentEntry) => void
+  onScrape: (torrentId: string) => Promise<void>
+  onDelete: (torrentId: string) => Promise<void>
+  onAddComment: (torrentId: string, author: string, body: string) => Promise<void>
   onNotify: (message: string) => void
 }
 
@@ -30,14 +41,21 @@ type DrawerTab = 'overview' | 'trackers' | 'comments'
 
 export function TorrentDetailDrawer({
   torrent,
+  apiConnected,
+  canDelete,
   onClose,
   onCopyMagnet,
+  onOpenMagnet,
+  onScrape,
+  onDelete,
   onAddComment,
   onNotify,
 }: TorrentDetailDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview')
   const [hashCopied, setHashCopied] = useState(false)
   const [magnetCopied, setMagnetCopied] = useState(false)
+  const [scraping, setScraping] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [commentAuthor, setCommentAuthor] = useState('')
   const [commentBody, setCommentBody] = useState('')
   const [commentError, setCommentError] = useState('')
@@ -49,6 +67,8 @@ export function TorrentDetailDrawer({
     setHashCopied(false)
     setMagnetCopied(false)
     setCommentError('')
+    setScraping(false)
+    setDeleting(false)
   }, [torrent?.id])
 
   useEffect(() => {
@@ -90,9 +110,15 @@ export function TorrentDetailDrawer({
 
   const meta = CATEGORY_META[torrent.category]
   const health = getHealthPercent(torrent.seeders, torrent.leechers)
-  const totalPeers = Math.max(torrent.seeders + torrent.leechers, 1)
-  const seederShare = Math.round((torrent.seeders / totalPeers) * 100)
-  const maxActivity = Math.max(...torrent.peerActivity, 1)
+  const totalPeers = (torrent.seeders ?? 0) + (torrent.leechers ?? 0)
+  const seederShare =
+    totalPeers > 0 ? Math.round(((torrent.seeders ?? 0) / totalPeers) * 100) : 0
+
+  const realDownloadHref = apiConnected
+    ? torrent.hasTorrentFile
+      ? getDownloadUrl(torrent.id)
+      : null
+    : torrent.sourceTorrentUrl ?? null
 
   const handleCopyHash = async () => {
     const ok = await copyToClipboard(torrent.infoHash)
@@ -109,20 +135,38 @@ export function TorrentDetailDrawer({
     setTimeout(() => setMagnetCopied(false), 1800)
   }
 
-  const handleDownloadClick = () => {
-    downloadTorrentMetadata(torrent)
-    onNotify('Downloaded torrent metadata descriptor')
+  const handleScrapeClick = async () => {
+    if (!apiConnected) {
+      onNotify('Live tracker scraping requires the Azure API backend')
+      return
+    }
+    setScraping(true)
+    try {
+      await onScrape(torrent.id)
+    } finally {
+      setScraping(false)
+    }
   }
 
-  const handleSubmitComment = (e: React.FormEvent) => {
+  const handleDeleteClick = async () => {
+    if (!window.confirm(`Delete "${torrent.title}" from SeedVault?`)) return
+    setDeleting(true)
+    try {
+      await onDelete(torrent.id)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!commentBody.trim()) {
       setCommentError('Write a brief comment before posting.')
       return
     }
-    onAddComment(
+    await onAddComment(
       torrent.id,
-      commentAuthor.trim() || 'guest_peer',
+      commentAuthor.trim() || 'anonymous',
       commentBody.trim(),
     )
     setCommentAuthor('')
@@ -138,19 +182,17 @@ export function TorrentDetailDrawer({
       aria-modal="true"
       aria-labelledby="drawer-torrent-title"
     >
-      {/* Backdrop */}
       <div
         className="anim-fade-in fixed inset-0 bg-black/60"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Panel */}
       <div
         ref={dialogRef}
         className="anim-drawer-right relative z-10 flex h-[100dvh] w-full max-w-[540px] flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-page)] shadow-[var(--shadow-floating)]"
       >
-        {/* Sticky Header */}
+        {/* Header */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-deep)] px-4 py-4 sm:px-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -165,14 +207,12 @@ export function TorrentDetailDrawer({
               {torrent.verified && (
                 <span className="inline-flex items-center gap-1 text-[var(--verified)]">
                   <ShieldCheck size={13} strokeWidth={1.6} aria-hidden="true" />
-                  Verified
+                  Official
                 </span>
               )}
-              {torrent.freeleech && (
-                <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
-                  Freeleech
-                </span>
-              )}
+              <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
+                {torrent.hasTorrentFile ? '.torrent' : 'Magnet only'}
+              </span>
             </div>
             <h2
               id="drawer-torrent-title"
@@ -193,97 +233,79 @@ export function TorrentDetailDrawer({
           </button>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
-          {/* Signature Moment: Swarm Health Visualizer */}
+          {/* Live Swarm Panel */}
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[12px] font-medium text-[var(--text-secondary)]">
-                Swarm health telemetry
-              </span>
-              <span className="font-mono text-[13px] font-medium text-[var(--seeders)]">
-                {health}% healthy
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+                  Live BitTorrent swarm
+                </span>
+                {torrent.lastScrapedIso && (
+                  <span className="ml-2 font-mono text-[11px] text-[var(--text-muted)]">
+                    scraped {formatRelativeTime(torrent.lastScrapedIso)}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={scraping}
+                onClick={handleScrapeClick}
+                className="ui-interactive inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                {scraping ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={13} strokeWidth={1.6} />
+                )}
+                <span>Refresh</span>
+              </button>
             </div>
 
-            {/* Ratio bar */}
-            <div
-              className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg-raised)]"
-              role="img"
-              aria-label={`${seederShare}% seeders and ${100 - seederShare}% leechers`}
-            >
+            {health !== null && totalPeers > 0 && (
               <div
-                className="h-full bg-[var(--seeders)]"
-                style={{ width: `${seederShare}%` }}
-              />
-              <div
-                className="h-full bg-[var(--leechers)]"
-                style={{ width: `${100 - seederShare}%` }}
-              />
-            </div>
+                className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg-raised)]"
+                role="img"
+                aria-label={`${seederShare}% seeders and ${100 - seederShare}% leechers`}
+              >
+                <div className="h-full bg-[var(--seeders)]" style={{ width: `${seederShare}%` }} />
+                <div
+                  className="h-full bg-[var(--leechers)]"
+                  style={{ width: `${100 - seederShare}%` }}
+                />
+              </div>
+            )}
 
-            {/* Numeric breakdown */}
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
                 <div className="text-[12px] text-[var(--text-muted)]">Seeders</div>
-                <div className="font-mono text-[15px] font-medium text-[var(--seeders)]">
+                <div className="font-mono text-[16px] font-medium text-[var(--seeders)]">
                   {formatNumber(torrent.seeders)}
                 </div>
               </div>
               <div>
                 <div className="text-[12px] text-[var(--text-muted)]">Leechers</div>
-                <div className="font-mono text-[15px] font-medium text-[var(--leechers)]">
+                <div className="font-mono text-[16px] font-medium text-[var(--leechers)]">
                   {formatNumber(torrent.leechers)}
                 </div>
               </div>
               <div>
-                <div className="text-[12px] text-[var(--text-muted)]">Completed</div>
-                <div className="font-mono text-[15px] font-medium text-[var(--text-primary)]">
+                <div className="text-[12px] text-[var(--text-muted)]">Tracker snaps</div>
+                <div className="font-mono text-[16px] font-medium text-[var(--text-primary)]">
                   {formatNumber(torrent.completed)}
                 </div>
               </div>
               <div>
-                <div className="text-[12px] text-[var(--text-muted)]">Avg speed</div>
-                <div className="font-mono text-[15px] font-medium text-[var(--text-primary)]">
-                  {torrent.speedMbps.toFixed(1)} MB/s
+                <div className="text-[12px] text-[var(--text-muted)]">Downloads</div>
+                <div className="font-mono text-[16px] font-medium text-[var(--text-primary)]">
+                  {formatNumber(torrent.downloads)}
                 </div>
               </div>
             </div>
-
-            {/* 12h peer activity SVG bar chart */}
-            <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
-              <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                <span>12h peer availability</span>
-                <span className="font-mono">Now</span>
-              </div>
-              <svg
-                viewBox="0 0 240 48"
-                className="h-12 w-full"
-                role="img"
-                aria-label="12 hour peer availability trend"
-              >
-                {torrent.peerActivity.map((val, idx) => {
-                  const barW = 14
-                  const gap = 6
-                  const h = Math.max(4, Math.round((val / maxActivity) * 44))
-                  const isLatest = idx === torrent.peerActivity.length - 1
-                  return (
-                    <rect
-                      key={idx}
-                      x={idx * (barW + gap)}
-                      y={48 - h}
-                      width={barW}
-                      height={h}
-                      rx={3}
-                      fill={isLatest ? 'var(--accent)' : 'var(--border-strong)'}
-                    />
-                  )
-                })}
-              </svg>
-            </div>
           </div>
 
-          {/* Drawer Tabs */}
+          {/* Tabs */}
           <div
             role="tablist"
             aria-label="Torrent details"
@@ -334,22 +356,33 @@ export function TorrentDetailDrawer({
                   <div>
                     <dt className="text-[var(--text-muted)]">Added</dt>
                     <dd className="mt-0.5 font-mono text-[var(--text-primary)]">
-                      {torrent.uploadedAt}
+                      {formatRelativeTime(torrent.uploadedIso)}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[var(--text-muted)]">Uploader</dt>
-                    <dd className="mt-0.5 text-[var(--text-primary)]">
-                      {torrent.uploader}{' '}
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        ({torrent.uploaderTrust})
-                      </span>
-                    </dd>
+                    <dd className="mt-0.5 text-[var(--text-primary)]">{torrent.uploader}</dd>
                   </div>
                   <div>
                     <dt className="text-[var(--text-muted)]">License</dt>
                     <dd className="mt-0.5 text-[var(--text-primary)]">{torrent.license}</dd>
                   </div>
+                  {torrent.pieceLength ? (
+                    <>
+                      <div>
+                        <dt className="text-[var(--text-muted)]">Piece size</dt>
+                        <dd className="mt-0.5 font-mono text-[var(--text-primary)]">
+                          {formatBytes(torrent.pieceLength)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--text-muted)]">Pieces</dt>
+                        <dd className="mt-0.5 font-mono text-[var(--text-primary)]">
+                          {formatNumber(torrent.pieceCount ?? null)}
+                        </dd>
+                      </div>
+                    </>
+                  ) : null}
                 </dl>
 
                 {/* InfoHash */}
@@ -381,10 +414,10 @@ export function TorrentDetailDrawer({
                   <div className="mb-2 text-[12px] font-medium text-[var(--text-muted)]">
                     Files ({torrent.files.length})
                   </div>
-                  <ul className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)]">
-                    {torrent.files.map((file) => (
+                  <ul className="max-h-[260px] divide-y divide-[var(--border-hairline)] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)]">
+                    {torrent.files.map((file, idx) => (
                       <li
-                        key={file.path}
+                        key={`${file.path}-${idx}`}
                         className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px]"
                       >
                         <span className="flex min-w-0 items-center gap-2 text-[var(--text-primary)]">
@@ -394,9 +427,7 @@ export function TorrentDetailDrawer({
                             className="shrink-0 text-[var(--text-muted)]"
                             aria-hidden="true"
                           />
-                          <span className="truncate font-mono text-[12px]">
-                            {file.path}
-                          </span>
+                          <span className="truncate font-mono text-[12px]">{file.path}</span>
                         </span>
                         <span className="shrink-0 font-mono text-[12px] text-[var(--text-muted)]">
                           {file.size}
@@ -405,32 +436,72 @@ export function TorrentDetailDrawer({
                     ))}
                   </ul>
                 </div>
+
+                {canDelete && (
+                  <div className="border-t border-[var(--border-hairline)] pt-4">
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={handleDeleteClick}
+                      className="ui-interactive inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--leechers)]/40 bg-[var(--leechers-soft)] px-4 text-[13px] font-medium text-[var(--leechers)] disabled:opacity-50"
+                    >
+                      {deleting ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={15} strokeWidth={1.5} />
+                      )}
+                      <span>Delete upload</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
             {activeTab === 'trackers' && (
               <ul className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)]">
-                {torrent.trackers.map((tracker) => (
-                  <li
-                    key={tracker}
-                    className="flex items-center justify-between gap-3 px-3.5 py-3"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Radio
-                        size={14}
-                        strokeWidth={1.5}
-                        className="shrink-0 text-[var(--seeders)]"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 break-all font-mono text-[12px] text-[var(--text-primary)]">
-                        {tracker}
+                {torrent.trackers.map((trackerUrl) => {
+                  const st = torrent.trackerStatuses?.find((s) => s.url === trackerUrl)
+                  const online = st?.status === 'online'
+                  return (
+                    <li
+                      key={trackerUrl}
+                      className="flex flex-col gap-1 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Radio
+                          size={14}
+                          strokeWidth={1.5}
+                          className={`shrink-0 ${
+                            online
+                              ? 'text-[var(--seeders)]'
+                              : st?.status === 'offline'
+                                ? 'text-[var(--leechers)]'
+                                : 'text-[var(--text-muted)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 break-all font-mono text-[12px] text-[var(--text-primary)]">
+                          {trackerUrl}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 font-mono text-[11px] text-[var(--seeders)]">
-                      Working
-                    </span>
-                  </li>
-                ))}
+                      <span
+                        className={`shrink-0 font-mono text-[11px] ${
+                          online
+                            ? 'text-[var(--seeders)]'
+                            : st?.status === 'offline'
+                              ? 'text-[var(--leechers)]'
+                              : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {online
+                          ? `${st?.seeders ?? 0}S/${st?.leechers ?? 0}L · ${st?.latencyMs ?? 0}ms`
+                          : st?.status === 'offline'
+                            ? st.error || 'Offline'
+                            : 'Not scraped'}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             )}
 
@@ -438,7 +509,7 @@ export function TorrentDetailDrawer({
               <div className="space-y-4">
                 {torrent.comments.length === 0 ? (
                   <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 text-[13px] text-[var(--text-muted)]">
-                    No comments yet. Add a checksum confirmation or seeding report below.
+                    No comments yet. Add a verification report or note below.
                   </p>
                 ) : (
                   <ul className="space-y-2.5">
@@ -448,14 +519,9 @@ export function TorrentDetailDrawer({
                         className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3.5"
                       >
                         <div className="flex items-center justify-between gap-2 text-[12px]">
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {c.author}{' '}
-                            <span className="font-mono font-normal text-[var(--text-muted)]">
-                              ({c.trust})
-                            </span>
-                          </span>
+                          <span className="font-medium text-[var(--text-primary)]">{c.author}</span>
                           <span className="font-mono text-[var(--text-muted)]">
-                            {c.postedAt}
+                            {formatRelativeTime(c.postedAtIso)}
                           </span>
                         </div>
                         <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
@@ -475,14 +541,14 @@ export function TorrentDetailDrawer({
                       htmlFor="comment-author"
                       className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]"
                     >
-                      Handle (optional)
+                      Name (optional)
                     </label>
                     <input
                       id="comment-author"
                       type="text"
                       value={commentAuthor}
                       onChange={(e) => setCommentAuthor(e.target.value)}
-                      placeholder="peer_node"
+                      placeholder="anonymous"
                       className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
                     />
                   </div>
@@ -501,18 +567,16 @@ export function TorrentDetailDrawer({
                         setCommentBody(e.target.value)
                         if (commentError) setCommentError('')
                       }}
-                      placeholder="Share SHA256 verification status or peer speeds"
+                      placeholder="Share verification status or download feedback"
                       className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] p-3 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14px]"
                     />
                     {commentError && (
-                      <p className="mt-1 text-[12px] text-[var(--leechers)]">
-                        {commentError}
-                      </p>
+                      <p className="mt-1 text-[12px] text-[var(--leechers)]">{commentError}</p>
                     )}
                   </div>
                   <button
                     type="submit"
-                    className="ui-interactive inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] sm:w-auto"
+                    className="ui-interactive inline-flex h-10 w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] sm:w-auto"
                   >
                     Post comment
                   </button>
@@ -527,31 +591,44 @@ export function TorrentDetailDrawer({
           className="flex shrink-0 flex-col gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-deep)] px-4 py-3 sm:flex-row sm:px-6"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
-          <button
-            type="button"
-            onClick={handleCopyMagnetClick}
+          <a
+            href={torrent.magnetUri}
+            onClick={() => onOpenMagnet(torrent)}
             className="ui-interactive inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-[14px] font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)]"
           >
-            {magnetCopied ? (
-              <>
-                <Check size={16} strokeWidth={1.8} />
-                <span>Magnet copied</span>
-              </>
-            ) : (
-              <>
-                <Magnet size={16} strokeWidth={1.6} />
-                <span>Copy magnet URI</span>
-              </>
-            )}
-          </button>
+            <ExternalLink size={16} strokeWidth={1.7} />
+            <span>Open Magnet</span>
+          </a>
+
+          {realDownloadHref && (
+            <a
+              href={realDownloadHref}
+              download
+              target={apiConnected ? undefined : '_blank'}
+              rel={apiConnected ? undefined : 'noopener noreferrer'}
+              className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Download size={16} strokeWidth={1.5} />
+              <span>.torrent</span>
+            </a>
+          )}
 
           <button
             type="button"
-            onClick={handleDownloadClick}
-            className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-4 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            onClick={handleCopyMagnetClick}
+            className="ui-interactive inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 text-[14px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
-            <Download size={16} strokeWidth={1.5} />
-            <span>Download .torrent</span>
+            {magnetCopied ? (
+              <>
+                <Check size={16} strokeWidth={1.8} className="text-[var(--seeders)]" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Magnet size={16} strokeWidth={1.5} />
+                <span>Copy</span>
+              </>
+            )}
           </button>
         </div>
       </div>

@@ -7,13 +7,19 @@ import {
 import { CATEGORIES } from './seed'
 import {
   addComment,
+  createRealTorrent,
   createRequest,
-  createTorrent,
+  deleteTorrent,
+  DuplicateTorrentError,
   getHealth,
   getTorrent,
+  getTorrentBinary,
+  incrementDownload,
   listRequests,
   listTorrents,
+  scrapeAndUpdateTorrent,
   toggleRequestVote,
+  UnauthorizedDeleteError,
 } from './store'
 import type { Category, CreateRequestInput, CreateTorrentInput } from './types'
 
@@ -40,7 +46,23 @@ async function readJson<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
+function safeFileSlug(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 72) || 'seedvault-release'
+  )
+}
+
 function handleError(context: InvocationContext, err: unknown): HttpResponseInit {
+  if (err instanceof DuplicateTorrentError) {
+    return json(409, { error: err.message, existingId: err.existingId })
+  }
+  if (err instanceof UnauthorizedDeleteError) {
+    return json(403, { error: err.message })
+  }
   context.error('API error:', err)
   return json(500, { error: 'Internal server error' })
 }
@@ -51,8 +73,7 @@ app.http('health', {
   route: 'health',
   handler: async (_request, context) => {
     try {
-      const data = await getHealth()
-      return json(200, data)
+      return json(200, await getHealth())
     } catch (err) {
       return handleError(context, err)
     }
@@ -65,8 +86,7 @@ app.http('torrentsList', {
   route: 'torrents',
   handler: async (_request, context) => {
     try {
-      const items = await listTorrents()
-      return json(200, items)
+      return json(200, await listTorrents())
     } catch (err) {
       return handleError(context, err)
     }
@@ -81,37 +101,39 @@ app.http('torrentsCreate', {
     try {
       const body = await readJson<Partial<CreateTorrentInput>>(request)
       if (!body) return json(400, { error: 'Invalid JSON payload' })
-      if (!body.title || body.title.trim().length < 4) {
-        return json(400, { error: 'Title must be at least 4 characters' })
-      }
       if (!body.category || !VALID_CATEGORIES.has(body.category)) {
-        return json(400, { error: 'Invalid category' })
+        return json(400, { error: 'Valid category is required' })
       }
-      if (typeof body.sizeBytes !== 'number' || body.sizeBytes <= 0 || !body.sizeLabel) {
-        return json(400, { error: 'Valid sizeBytes and sizeLabel are required' })
+      if (!body.torrentBase64 && !body.magnetUri) {
+        return json(400, { error: 'Provide either a real .torrent file or a valid magnet:? URI' })
       }
-      if (!body.description || body.description.trim().length < 12) {
-        return json(400, { error: 'Description must be at least 12 characters' })
-      }
-      if (body.infoHash && body.infoHash.trim() && !/^[a-f0-9]{40}$/i.test(body.infoHash.trim())) {
-        return json(400, { error: 'SHA-1 infoHash must be 40 hex characters' })
+      if (!body.description || body.description.trim().length < 6) {
+        return json(400, { error: 'Provide a short description (at least 6 characters)' })
       }
 
-      const created = await createTorrent({
+      const result = await createRealTorrent({
+        torrentBase64: body.torrentBase64,
+        magnetUri: body.magnetUri,
         title: body.title,
         category: body.category as Category,
         sizeBytes: body.sizeBytes,
         sizeLabel: body.sizeLabel,
         subtags: Array.isArray(body.subtags) ? body.subtags : undefined,
-        freeleech: body.freeleech,
         uploader: body.uploader,
-        infoHash: body.infoHash,
         license: body.license,
         description: body.description,
-        files: Array.isArray(body.files) ? body.files : undefined,
+        sourceType: body.sourceType,
       })
-      return json(201, created)
+      return json(201, result)
     } catch (err) {
+      if (
+        err instanceof Error &&
+        !(err instanceof DuplicateTorrentError) &&
+        !(err instanceof UnauthorizedDeleteError) &&
+        /invalid|missing|magnet|torrent|limit|bencode|unterminated|truncated/i.test(err.message)
+      ) {
+        return json(400, { error: err.message })
+      }
       return handleError(context, err)
     }
   },
@@ -128,6 +150,101 @@ app.http('torrentsGet', {
       const item = await getTorrent(id)
       if (!item) return json(404, { error: 'Torrent not found' })
       return json(200, item)
+    } catch (err) {
+      return handleError(context, err)
+    }
+  },
+})
+
+app.http('torrentsDelete', {
+  methods: ['DELETE'],
+  authLevel: 'anonymous',
+  route: 'torrents/{id}',
+  handler: async (request, context) => {
+    try {
+      const id = request.params.id
+      if (!id) return json(400, { error: 'Missing torrent id' })
+      const token = request.headers.get('x-delete-token') ?? ''
+      const removed = await deleteTorrent(id, token)
+      if (!removed) return json(404, { error: 'Torrent not found' })
+      return json(200, { ok: true, id })
+    } catch (err) {
+      return handleError(context, err)
+    }
+  },
+})
+
+app.http('torrentsDownload', {
+  methods: ['GET'],
+  authLevel: 'anonymous',
+  route: 'torrents/{id}/download',
+  handler: async (request, context): Promise<HttpResponseInit> => {
+    try {
+      const id = request.params.id
+      if (!id) return json(400, { error: 'Missing torrent id' })
+      const res = await getTorrentBinary(id)
+      if (!res) return json(404, { error: 'Torrent not found' })
+
+      if (!res.buffer && res.torrent.sourceTorrentUrl) {
+        await incrementDownload(id)
+        return {
+          status: 302,
+          headers: {
+            Location: res.torrent.sourceTorrentUrl,
+            'Cache-Control': 'no-store',
+          },
+        }
+      }
+      if (!res.buffer) {
+        return json(404, { error: 'No .torrent file stored for this magnet-only entry' })
+      }
+
+      await incrementDownload(id)
+      const filename = `${safeFileSlug(res.torrent.title)}.torrent`
+      return {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/x-bittorrent',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Length': String(res.buffer.length),
+          'Cache-Control': 'no-store',
+        },
+        body: res.buffer,
+      }
+    } catch (err) {
+      return handleError(context, err)
+    }
+  },
+})
+
+app.http('torrentsMagnetHit', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  route: 'torrents/{id}/magnet-hit',
+  handler: async (request, context) => {
+    try {
+      const id = request.params.id
+      if (!id) return json(400, { error: 'Missing torrent id' })
+      const updated = await incrementDownload(id)
+      if (!updated) return json(404, { error: 'Torrent not found' })
+      return json(200, { id: updated.id, downloads: updated.downloads })
+    } catch (err) {
+      return handleError(context, err)
+    }
+  },
+})
+
+app.http('torrentsScrape', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  route: 'torrents/{id}/scrape',
+  handler: async (request, context) => {
+    try {
+      const id = request.params.id
+      if (!id) return json(400, { error: 'Missing torrent id' })
+      const updated = await scrapeAndUpdateTorrent(id)
+      if (!updated) return json(404, { error: 'Torrent not found' })
+      return json(200, updated)
     } catch (err) {
       return handleError(context, err)
     }
@@ -161,8 +278,7 @@ app.http('requestsList', {
   route: 'requests',
   handler: async (_request, context) => {
     try {
-      const items = await listRequests()
-      return json(200, items)
+      return json(200, await listRequests())
     } catch (err) {
       return handleError(context, err)
     }
@@ -187,7 +303,6 @@ app.http('requestsCreate', {
         category: body.category as Category,
         requestedBy: body.requestedBy,
         notes: body.notes,
-        bountyLabel: body.bountyLabel,
       })
       return json(201, created)
     } catch (err) {

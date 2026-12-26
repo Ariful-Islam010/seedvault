@@ -8,22 +8,26 @@ interface FeaturedStripProps {
 }
 
 export function FeaturedStrip({ torrents, onInspect }: FeaturedStripProps) {
-  const featured = torrents.filter((t) => t.featured).slice(0, 3)
-  if (featured.length === 0) return null
+  const top = [...torrents]
+    .filter((t) => t.verified)
+    .sort((a, b) => (b.seeders ?? -1) - (a.seeders ?? -1))
+    .slice(0, 3)
+
+  if (top.length === 0) return null
 
   return (
-    <section aria-label="Featured verified releases">
+    <section aria-label="Most seeded official releases">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
-          Featured releases
+          Top official torrents
         </h2>
         <span className="hidden text-[12px] text-[var(--text-muted)] sm:inline">
-          Mirrored &amp; checksum verified
+          Real infohashes &amp; live tracker counts
         </span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {featured.map((item) => {
+        {top.map((item) => {
           const meta = CATEGORY_META[item.category]
           return (
             <button
@@ -43,7 +47,7 @@ export function FeaturedStrip({ torrents, onInspect }: FeaturedStripProps) {
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--verified)]">
                   <ShieldCheck size={14} strokeWidth={1.6} aria-hidden="true" />
-                  <span>Verified</span>
+                  <span>Official</span>
                 </span>
               </div>
 
@@ -64,16 +68,16 @@ export function FeaturedStrip({ torrents, onInspect }: FeaturedStripProps) {
 
               <div className="mt-4 flex flex-1 flex-col justify-end">
                 <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-3 text-[12px]">
-                <div className="flex items-center gap-3 font-mono">
-                  <span className="text-[var(--text-secondary)]">{item.sizeLabel}</span>
-                  <span className="text-[var(--seeders)]">
-                    {formatNumber(item.seeders)} S
+                  <div className="flex items-center gap-3 font-mono">
+                    <span className="text-[var(--text-secondary)]">{item.sizeLabel}</span>
+                    <span className="text-[var(--seeders)]">
+                      {formatNumber(item.seeders)} S
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]">
+                    Inspect
+                    <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
                   </span>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]">
-                  Inspect
-                  <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
-                </span>
                 </div>
               </div>
             </button>

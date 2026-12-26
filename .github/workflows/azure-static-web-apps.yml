@@ -15,7 +15,7 @@ jobs:
   build_and_deploy:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-latest
-    name: Build & Deploy (Azure SWA Free + Functions API)
+    name: Build & Deploy (Azure SWA Free + Cosmos DB Free)
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -65,29 +65,103 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Provision Azure Static Web App (Free F0)
+      - name: Provision Azure Static Web App (Free F0) & Cosmos DB (Free Tier)
         id: azure_provision
         if: steps.check_azure.outputs.has_creds == 'true'
         run: |
           set -euo pipefail
-          az group create --name seedvault-rg --location eastasia --output none
-          if ! az staticwebapp show --name seedvault-app --resource-group seedvault-rg --output none 2>/dev/null; then
+          RG="seedvault-rg"
+          SWA="seedvault-app"
+          az group create --name "$RG" --location eastasia --output none
+
+          if ! az staticwebapp show --name "$SWA" --resource-group "$RG" --output none 2>/dev/null; then
             az staticwebapp create \
-              --name seedvault-app \
-              --resource-group seedvault-rg \
+              --name "$SWA" \
+              --resource-group "$RG" \
               --location eastasia \
               --sku Free \
               --output none
           fi
+
+          # Provision Azure Cosmos DB Always Free Tier (1000 RU/s & 25 GB free forever)
+          COSMOS_ACC=$(az cosmosdb list --resource-group "$RG" --query "[0].name" -o tsv || true)
+          if [ -z "$COSMOS_ACC" ]; then
+            COSMOS_ACC="seedvault-cosmos-048b"
+            CREATED="false"
+            for REGION in eastasia southeastasia centralindia eastus westus2; do
+              echo "Attempting Cosmos DB Free Tier in $REGION..."
+              if az cosmosdb create \
+                --name "$COSMOS_ACC" \
+                --resource-group "$RG" \
+                --locations regionName="$REGION" failoverPriority=0 \
+                --enable-free-tier true \
+                --default-consistency-level Session \
+                --output none 2>/tmp/cosmos_err.log; then
+                echo "Created Cosmos DB Free Tier account $COSMOS_ACC in $REGION"
+                CREATED="true"
+                break
+              else
+                echo "Region $REGION unavailable:"
+                cat /tmp/cosmos_err.log | head -n 10
+              fi
+            done
+            if [ "$CREATED" != "true" ]; then
+              echo "::warning title=Cosmos DB Free Tier unavailable::Could not create free-tier Cosmos DB account automatically; continuing deploy with API fallback."
+              COSMOS_ACC=""
+            fi
+          else
+            echo "Found existing Cosmos DB account: $COSMOS_ACC"
+          fi
+
+          if [ -n "$COSMOS_ACC" ]; then
+            az cosmosdb sql database create \
+              --account-name "$COSMOS_ACC" \
+              --resource-group "$RG" \
+              --name seedvault \
+              --output none || true
+
+            az cosmosdb sql container create \
+              --account-name "$COSMOS_ACC" \
+              --resource-group "$RG" \
+              --database-name seedvault \
+              --name items \
+              --partition-key-path /pk \
+              --throughput 400 \
+              --output none || true
+
+            COSMOS_ENDPOINT=$(az cosmosdb show \
+              --name "$COSMOS_ACC" \
+              --resource-group "$RG" \
+              --query "documentEndpoint" -o tsv)
+            COSMOS_KEY=$(az cosmosdb keys list \
+              --name "$COSMOS_ACC" \
+              --resource-group "$RG" \
+              --type keys \
+              --query "primaryMasterKey" -o tsv)
+            echo "::add-mask::$COSMOS_KEY"
+
+            az staticwebapp appsettings set \
+              --name "$SWA" \
+              --resource-group "$RG" \
+              --setting-names \
+                "COSMOS_ENDPOINT=$COSMOS_ENDPOINT" \
+                "COSMOS_KEY=$COSMOS_KEY" \
+                "COSMOS_DATABASE=seedvault" \
+                "COSMOS_CONTAINER=items" \
+              --output none
+            echo "Configured Cosmos DB app settings on $SWA"
+          fi
+
           TOKEN=$(az staticwebapp secrets list \
-            --name seedvault-app \
-            --resource-group seedvault-rg \
+            --name "$SWA" \
+            --resource-group "$RG" \
             --query "properties.apiKey" -o tsv)
           echo "::add-mask::$TOKEN"
           echo "api_token=$TOKEN" >> "$GITHUB_OUTPUT"
+
           HOSTNAME=$(az staticwebapp show \
-            --name seedvault-app \
-            --resource-group seedvault-rg \
+            --name "$SWA" \
+            --resource-group "$RG" \
             --query "defaultHostname" -o tsv)
           echo "url=https://$HOSTNAME" >> "$GITHUB_OUTPUT"
           echo "LIVE_AZURE_URL=https://$HOSTNAME"

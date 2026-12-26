@@ -1,0 +1,1126 @@
+[
+  {
+    "id": "ubuntu-26-04-1-desktop-amd64",
+    "title": "Ubuntu 26.04.1 LTS Desktop (amd64)",
+    "category": "Linux & OS",
+    "subtags": [
+      "LTS",
+      "Desktop",
+      "amd64"
+    ],
+    "verified": true,
+    "sizeBytes": 6482409472,
+    "sizeLabel": "6.04 GB",
+    "pieceLength": 262144,
+    "pieceCount": 24729,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://releases.ubuntu.com/26.04/ubuntu-26.04.1-desktop-amd64.iso.torrent",
+    "sourceType": "official",
+    "seeders": 1389,
+    "leechers": 39,
+    "completed": 7,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:29.805Z",
+    "trackerStatuses": [
+      {
+        "url": "https://torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 1389,
+        "leechers": 39,
+        "completed": 7,
+        "latencyMs": 890
+      },
+      {
+        "url": "https://ipv6.torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 1389,
+        "leechers": 39,
+        "completed": 7,
+        "latencyMs": 890
+      }
+    ],
+    "uploadedIso": "2026-08-27T20:55:22.000Z",
+    "uploader": "canonical",
+    "infoHash": "5b1e0d988fc7a0c9e99bd852071681a59974b39f",
+    "magnetUri": "magnet:?xt=urn:btih:5b1e0d988fc7a0c9e99bd852071681a59974b39f&dn=ubuntu-26.04.1-desktop-amd64.iso&tr=https%3A%2F%2Ftorrent.ubuntu.com%2Fannounce&tr=https%3A%2F%2Fipv6.torrent.ubuntu.com%2Fannounce",
+    "license": "GPLv2 / Open Source",
+    "description": "Official Ubuntu 26.04.1 LTS Desktop amd64 installation ISO image released by Canonical Ltd.",
+    "files": [
+      {
+        "path": "ubuntu-26.04.1-desktop-amd64.iso",
+        "sizeBytes": 6482409472,
+        "size": "6.04 GB"
+      }
+    ],
+    "trackers": [
+      "https://torrent.ubuntu.com/announce",
+      "https://ipv6.torrent.ubuntu.com/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "ubuntu-26-04-1-server-amd64",
+    "title": "Ubuntu 26.04.1 LTS Live Server (amd64)",
+    "category": "Linux & OS",
+    "subtags": [
+      "LTS",
+      "Server",
+      "amd64"
+    ],
+    "verified": true,
+    "sizeBytes": 2927861760,
+    "sizeLabel": "2.73 GB",
+    "pieceLength": 262144,
+    "pieceCount": 11169,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso.torrent",
+    "sourceType": "official",
+    "seeders": 884,
+    "leechers": 19,
+    "completed": 3,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:30.437Z",
+    "trackerStatuses": [
+      {
+        "url": "https://torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 884,
+        "leechers": 19,
+        "completed": 3,
+        "latencyMs": 168
+      },
+      {
+        "url": "https://ipv6.torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 884,
+        "leechers": 19,
+        "completed": 3,
+        "latencyMs": 165
+      }
+    ],
+    "uploadedIso": "2026-08-27T21:04:11.000Z",
+    "uploader": "canonical",
+    "infoHash": "e4f19cf636409b72571766c2ae89c98fc21a109d",
+    "magnetUri": "magnet:?xt=urn:btih:e4f19cf636409b72571766c2ae89c98fc21a109d&dn=ubuntu-26.04.1-live-server-amd64.iso&tr=https%3A%2F%2Ftorrent.ubuntu.com%2Fannounce&tr=https%3A%2F%2Fipv6.torrent.ubuntu.com%2Fannounce",
+    "license": "GPLv2 / Open Source",
+    "description": "Official Ubuntu 26.04.1 LTS Live Server amd64 installation ISO image released by Canonical Ltd.",
+    "files": [
+      {
+        "path": "ubuntu-26.04.1-live-server-amd64.iso",
+        "sizeBytes": 2927861760,
+        "size": "2.73 GB"
+      }
+    ],
+    "trackers": [
+      "https://torrent.ubuntu.com/announce",
+      "https://ipv6.torrent.ubuntu.com/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "ubuntu-24-04-5-desktop-amd64",
+    "title": "Ubuntu 24.04.5.1 LTS Desktop (amd64)",
+    "category": "Linux & OS",
+    "subtags": [
+      "LTS",
+      "Desktop",
+      "amd64"
+    ],
+    "verified": true,
+    "sizeBytes": 6250332160,
+    "sizeLabel": "5.82 GB",
+    "pieceLength": 262144,
+    "pieceCount": 23844,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://releases.ubuntu.com/24.04/ubuntu-24.04.5.1-desktop-amd64.iso.torrent",
+    "sourceType": "official",
+    "seeders": 477,
+    "leechers": 16,
+    "completed": 2,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:31.148Z",
+    "trackerStatuses": [
+      {
+        "url": "https://torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 477,
+        "leechers": 16,
+        "completed": 2,
+        "latencyMs": 165
+      },
+      {
+        "url": "https://ipv6.torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 477,
+        "leechers": 16,
+        "completed": 2,
+        "latencyMs": 166
+      }
+    ],
+    "uploadedIso": "2026-09-15T19:11:04.000Z",
+    "uploader": "canonical",
+    "infoHash": "43519d14444904f6015e1a0d92018068fb0a49fa",
+    "magnetUri": "magnet:?xt=urn:btih:43519d14444904f6015e1a0d92018068fb0a49fa&dn=ubuntu-24.04.5.1-desktop-amd64.iso&tr=https%3A%2F%2Ftorrent.ubuntu.com%2Fannounce&tr=https%3A%2F%2Fipv6.torrent.ubuntu.com%2Fannounce",
+    "license": "GPLv2 / Open Source",
+    "description": "Official Ubuntu 24.04.5.1 LTS (Noble Numbat) Desktop amd64 installation ISO image.",
+    "files": [
+      {
+        "path": "ubuntu-24.04.5.1-desktop-amd64.iso",
+        "sizeBytes": 6250332160,
+        "size": "5.82 GB"
+      }
+    ],
+    "trackers": [
+      "https://torrent.ubuntu.com/announce",
+      "https://ipv6.torrent.ubuntu.com/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "ubuntu-24-04-5-server-amd64",
+    "title": "Ubuntu 24.04.5 LTS Live Server (amd64)",
+    "category": "Linux & OS",
+    "subtags": [
+      "LTS",
+      "Server",
+      "amd64"
+    ],
+    "verified": true,
+    "sizeBytes": 4080486400,
+    "sizeLabel": "3.80 GB",
+    "pieceLength": 262144,
+    "pieceCount": 15566,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso.torrent",
+    "sourceType": "official",
+    "seeders": 494,
+    "leechers": 15,
+    "completed": 1,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:31.790Z",
+    "trackerStatuses": [
+      {
+        "url": "https://torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 494,
+        "leechers": 15,
+        "completed": 1,
+        "latencyMs": 166
+      },
+      {
+        "url": "https://ipv6.torrent.ubuntu.com/announce",
+        "status": "online",
+        "seeders": 494,
+        "leechers": 15,
+        "completed": 1,
+        "latencyMs": 165
+      }
+    ],
+    "uploadedIso": "2026-09-10T16:57:36.000Z",
+    "uploader": "canonical",
+    "infoHash": "a3b4136a174e30b121a6bb6ab75b577ea7eda5f3",
+    "magnetUri": "magnet:?xt=urn:btih:a3b4136a174e30b121a6bb6ab75b577ea7eda5f3&dn=ubuntu-24.04.5-live-server-amd64.iso&tr=https%3A%2F%2Ftorrent.ubuntu.com%2Fannounce&tr=https%3A%2F%2Fipv6.torrent.ubuntu.com%2Fannounce",
+    "license": "GPLv2 / Open Source",
+    "description": "Official Ubuntu 24.04.5 LTS (Noble Numbat) Live Server amd64 installation ISO image.",
+    "files": [
+      {
+        "path": "ubuntu-24.04.5-live-server-amd64.iso",
+        "sizeBytes": 4080486400,
+        "size": "3.80 GB"
+      }
+    ],
+    "trackers": [
+      "https://torrent.ubuntu.com/announce",
+      "https://ipv6.torrent.ubuntu.com/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "debian-13-8-0-netinst-amd64",
+    "title": "Debian 13.8.0 Netinst (amd64)",
+    "category": "Linux & OS",
+    "subtags": [
+      "Stable",
+      "Netinst",
+      "amd64"
+    ],
+    "verified": true,
+    "sizeBytes": 794820608,
+    "sizeLabel": "758 MB",
+    "pieceLength": 262144,
+    "pieceCount": 3032,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.8.0-amd64-netinst.iso.torrent",
+    "sourceType": "official",
+    "seeders": null,
+    "leechers": null,
+    "completed": null,
+    "downloads": 0,
+    "trackerStatuses": [],
+    "uploadedIso": "2026-11-21T11:45:13.000Z",
+    "uploader": "debian-cd",
+    "infoHash": "e75a1a6b922815d64cfa9b8904208d3a85143495",
+    "magnetUri": "magnet:?xt=urn:btih:e75a1a6b922815d64cfa9b8904208d3a85143495&dn=debian-13.8.0-amd64-netinst.iso&tr=http%3A%2F%2Fbttracker.debian.org%3A6969%2Fannounce",
+    "license": "DFSG Free Software",
+    "description": "Official Debian 13.8.0 amd64 network installation ISO image from cdimage.debian.org.",
+    "files": [
+      {
+        "path": "debian-13.8.0-amd64-netinst.iso",
+        "sizeBytes": 794820608,
+        "size": "758 MB"
+      }
+    ],
+    "trackers": [
+      "http://bttracker.debian.org:6969/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "blender-big-buck-bunny",
+    "title": "Big Buck Bunny (Blender Open Movie)",
+    "category": "Open Cinema",
+    "subtags": [
+      "CC-BY",
+      "Animation",
+      "Archive"
+    ],
+    "verified": true,
+    "sizeBytes": 441396871,
+    "sizeLabel": "421 MB",
+    "pieceLength": 524288,
+    "pieceCount": 842,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://archive.org/download/BigBuckBunny_124/BigBuckBunny_124_archive.torrent",
+    "sourceType": "official",
+    "seeders": 13,
+    "leechers": 8,
+    "completed": 0,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:35.688Z",
+    "trackerStatuses": [
+      {
+        "url": "http://bt1.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 7,
+        "leechers": 5,
+        "completed": 0,
+        "latencyMs": 359
+      },
+      {
+        "url": "http://bt2.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 13,
+        "leechers": 8,
+        "completed": 0,
+        "latencyMs": 362
+      }
+    ],
+    "uploadedIso": "2026-10-10T23:09:47.000Z",
+    "uploader": "blender_org",
+    "infoHash": "b63eaa9720ee797667ef58ea35ef7d81ab5d1c16",
+    "magnetUri": "magnet:?xt=urn:btih:b63eaa9720ee797667ef58ea35ef7d81ab5d1c16&dn=BigBuckBunny_124&tr=http%3A%2F%2Fbt1.archive.org%3A6969%2Fannounce&tr=http%3A%2F%2Fbt2.archive.org%3A6969%2Fannounce",
+    "license": "CC BY 3.0",
+    "description": "Official Internet Archive torrent for the Blender Foundation open movie Big Buck Bunny.",
+    "files": [
+      {
+        "path": "BigBuckBunny_124_meta.xml",
+        "sizeBytes": 1514,
+        "size": "1.48 KB"
+      },
+      {
+        "path": "Description.txt",
+        "sizeBytes": 590,
+        "size": "590 B"
+      },
+      {
+        "path": "LegalTorrents.txt",
+        "sizeBytes": 669,
+        "size": "669 B"
+      },
+      {
+        "path": "License.txt",
+        "sizeBytes": 86,
+        "size": "86 B"
+      },
+      {
+        "path": "__ia_thumb.jpg",
+        "sizeBytes": 8416,
+        "size": "8.22 KB"
+      },
+      {
+        "path": "blender_foundation_-_big_buck_bunny_720p.torrent",
+        "sizeBytes": 51283,
+        "size": "50.08 KB"
+      },
+      {
+        "path": "blender_foundation_-_big_buck_bunny_720p_torrent.tlg",
+        "sizeBytes": 194,
+        "size": "194 B"
+      },
+      {
+        "path": "blender_foundation_-_big_buck_bunny_720p_torrent.txt",
+        "sizeBytes": 195,
+        "size": "195 B"
+      },
+      {
+        "path": "Content/big_buck_bunny_720p_surround.avi",
+        "sizeBytes": 332243668,
+        "size": "317 MB"
+      },
+      {
+        "path": "Content/big_buck_bunny_720p_surround.gif",
+        "sizeBytes": 276424,
+        "size": "270 KB"
+      },
+      {
+        "path": "Content/big_buck_bunny_720p_surround.mp4",
+        "sizeBytes": 61878609,
+        "size": "59.01 MB"
+      },
+      {
+        "path": "Content/big_buck_bunny_720p_surround.ogv",
+        "sizeBytes": 46935223,
+        "size": "44.76 MB"
+      }
+    ],
+    "trackers": [
+      "http://bt1.archive.org:6969/announce",
+      "http://bt2.archive.org:6969/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "blender-elephants-dream",
+    "title": "Elephants Dream (Blender Open Movie)",
+    "category": "Open Cinema",
+    "subtags": [
+      "CC-BY",
+      "Animation",
+      "Archive"
+    ],
+    "verified": true,
+    "sizeBytes": 28160557056,
+    "sizeLabel": "26.23 GB",
+    "pieceLength": 4194304,
+    "pieceCount": 6714,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://archive.org/download/ElephantsDream/ElephantsDream_archive.torrent",
+    "sourceType": "official",
+    "seeders": 2,
+    "leechers": 1,
+    "completed": 0,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:37.706Z",
+    "trackerStatuses": [
+      {
+        "url": "http://bt2.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 2,
+        "leechers": 1,
+        "completed": 0,
+        "latencyMs": 354
+      }
+    ],
+    "uploadedIso": "2013-03-15T21:15:00.000Z",
+    "uploader": "blender_org",
+    "infoHash": "acb47ba3958759fdf09f36eeb80fe51c45c1abc9",
+    "magnetUri": "magnet:?xt=urn:btih:acb47ba3958759fdf09f36eeb80fe51c45c1abc9&dn=ElephantsDream&tr=http%3A%2F%2Fbt1.archive.org%3A6969%2Fannounce&tr=http%3A%2F%2Fbt2.archive.org%3A6969%2Fannounce",
+    "license": "CC BY 2.5",
+    "description": "Official Internet Archive torrent for the world’s first open movie Elephants Dream.",
+    "files": [
+      {
+        "path": "ED-1080-png.tar",
+        "sizeBytes": 22273863680,
+        "size": "20.74 GB"
+      },
+      {
+        "path": ".____padding_file/0",
+        "sizeBytes": 2084864,
+        "size": "1.99 MB"
+      },
+      {
+        "path": "ED-360-png.tar",
+        "sizeBytes": 3569858560,
+        "size": "3.32 GB"
+      },
+      {
+        "path": ".____padding_file/1",
+        "sizeBytes": 3688448,
+        "size": "3.52 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C.flac",
+        "sizeBytes": 51785853,
+        "size": "49.39 MB"
+      },
+      {
+        "path": ".____padding_file/2",
+        "sizeBytes": 2740099,
+        "size": "2.61 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C.mp3",
+        "sizeBytes": 8280576,
+        "size": "7.90 MB"
+      },
+      {
+        "path": ".____padding_file/43",
+        "sizeBytes": 108032,
+        "size": "106 KB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C.ogg",
+        "sizeBytes": 4635596,
+        "size": "4.42 MB"
+      },
+      {
+        "path": ".____padding_file/3",
+        "sizeBytes": 3753012,
+        "size": "3.58 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C.png",
+        "sizeBytes": 8849,
+        "size": "8.64 KB"
+      },
+      {
+        "path": ".____padding_file/44",
+        "sizeBytes": 4185455,
+        "size": "3.99 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C_64kb.mp3",
+        "sizeBytes": 5265158,
+        "size": "5.02 MB"
+      },
+      {
+        "path": ".____padding_file/4",
+        "sizeBytes": 3123450,
+        "size": "2.98 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C_vbr.mp3",
+        "sizeBytes": 7203512,
+        "size": "6.87 MB"
+      },
+      {
+        "path": ".____padding_file/5",
+        "sizeBytes": 1185096,
+        "size": "1.13 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-C_vbr.png",
+        "sizeBytes": 9073,
+        "size": "8.86 KB"
+      },
+      {
+        "path": ".____padding_file/45",
+        "sizeBytes": 4185231,
+        "size": "3.99 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L.flac",
+        "sizeBytes": 58521345,
+        "size": "55.81 MB"
+      },
+      {
+        "path": ".____padding_file/6",
+        "sizeBytes": 198911,
+        "size": "194 KB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L.mp3",
+        "sizeBytes": 8722944,
+        "size": "8.32 MB"
+      },
+      {
+        "path": ".____padding_file/46",
+        "sizeBytes": 3859968,
+        "size": "3.68 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L.ogg",
+        "sizeBytes": 5230715,
+        "size": "4.99 MB"
+      },
+      {
+        "path": ".____padding_file/7",
+        "sizeBytes": 3157893,
+        "size": "3.01 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L.png",
+        "sizeBytes": 8935,
+        "size": "8.73 KB"
+      },
+      {
+        "path": ".____padding_file/47",
+        "sizeBytes": 4185369,
+        "size": "3.99 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE.flac",
+        "sizeBytes": 13128700,
+        "size": "12.52 MB"
+      },
+      {
+        "path": ".____padding_file/8",
+        "sizeBytes": 3648516,
+        "size": "3.48 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE.mp3",
+        "sizeBytes": 2775552,
+        "size": "2.65 MB"
+      },
+      {
+        "path": ".____padding_file/48",
+        "sizeBytes": 1418752,
+        "size": "1.35 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE.ogg",
+        "sizeBytes": 473422,
+        "size": "462 KB"
+      },
+      {
+        "path": ".____padding_file/9",
+        "sizeBytes": 3720882,
+        "size": "3.55 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE.png",
+        "sizeBytes": 4135,
+        "size": "4.04 KB"
+      },
+      {
+        "path": ".____padding_file/49",
+        "sizeBytes": 4190169,
+        "size": "4.00 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE_64kb.mp3",
+        "sizeBytes": 5265158,
+        "size": "5.02 MB"
+      },
+      {
+        "path": ".____padding_file/10",
+        "sizeBytes": 3123450,
+        "size": "2.98 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE_vbr.mp3",
+        "sizeBytes": 2633024,
+        "size": "2.51 MB"
+      },
+      {
+        "path": ".____padding_file/11",
+        "sizeBytes": 1561280,
+        "size": "1.49 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LFE_vbr.png",
+        "sizeBytes": 4139,
+        "size": "4.04 KB"
+      },
+      {
+        "path": ".____padding_file/50",
+        "sizeBytes": 4190165,
+        "size": "4.00 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS.flac",
+        "sizeBytes": 40961833,
+        "size": "39.06 MB"
+      },
+      {
+        "path": ".____padding_file/12",
+        "sizeBytes": 981207,
+        "size": "958 KB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS.mp3",
+        "sizeBytes": 6872576,
+        "size": "6.55 MB"
+      },
+      {
+        "path": ".____padding_file/51",
+        "sizeBytes": 1516032,
+        "size": "1.45 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS.ogg",
+        "sizeBytes": 4014251,
+        "size": "3.83 MB"
+      },
+      {
+        "path": ".____padding_file/13",
+        "sizeBytes": 180053,
+        "size": "176 KB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS.png",
+        "sizeBytes": 5127,
+        "size": "5.01 KB"
+      },
+      {
+        "path": ".____padding_file/52",
+        "sizeBytes": 4189177,
+        "size": "4.00 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS_64kb.mp3",
+        "sizeBytes": 5265158,
+        "size": "5.02 MB"
+      },
+      {
+        "path": ".____padding_file/14",
+        "sizeBytes": 3123450,
+        "size": "2.98 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS_vbr.mp3",
+        "sizeBytes": 6133304,
+        "size": "5.85 MB"
+      },
+      {
+        "path": ".____padding_file/15",
+        "sizeBytes": 2255304,
+        "size": "2.15 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-LS_vbr.png",
+        "sizeBytes": 4945,
+        "size": "4.83 KB"
+      },
+      {
+        "path": ".____padding_file/53",
+        "sizeBytes": 4189359,
+        "size": "4.00 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L_64kb.mp3",
+        "sizeBytes": 5265158,
+        "size": "5.02 MB"
+      },
+      {
+        "path": ".____padding_file/16",
+        "sizeBytes": 3123450,
+        "size": "2.98 MB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L_vbr.mp3",
+        "sizeBytes": 8076488,
+        "size": "7.70 MB"
+      },
+      {
+        "path": ".____padding_file/17",
+        "sizeBytes": 312120,
+        "size": "305 KB"
+      },
+      {
+        "path": "ED-CM-5.1-DVD-L_vbr.png",
+        "sizeBytes": 8932,
+        "size": "8.72 KB"
+      },
+      {
+        "path": ".____padding_file/54",
+        "sizeBytes": 4185372,
+        "size": "3.99 MB"
+      }
+    ],
+    "trackers": [
+      "http://bt1.archive.org:6969/announce",
+      "http://bt2.archive.org:6969/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "blender-sintel",
+    "title": "Sintel (Blender Open Movie)",
+    "category": "Open Cinema",
+    "subtags": [
+      "CC-BY",
+      "Animation",
+      "Archive"
+    ],
+    "verified": true,
+    "sizeBytes": 1808420870,
+    "sizeLabel": "1.68 GB",
+    "pieceLength": 1048576,
+    "pieceCount": 1725,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://archive.org/download/Sintel/Sintel_archive.torrent",
+    "sourceType": "official",
+    "seeders": 2,
+    "leechers": 6,
+    "completed": 0,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:39.604Z",
+    "trackerStatuses": [
+      {
+        "url": "http://bt1.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 2,
+        "leechers": 4,
+        "completed": 0,
+        "latencyMs": 351
+      },
+      {
+        "url": "http://bt2.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 1,
+        "leechers": 6,
+        "completed": 0,
+        "latencyMs": 353
+      }
+    ],
+    "uploadedIso": "2026-11-07T10:26:25.000Z",
+    "uploader": "blender_org",
+    "infoHash": "5301d943b64fa79bc6e1ab36fae18dec67995bfb",
+    "magnetUri": "magnet:?xt=urn:btih:5301d943b64fa79bc6e1ab36fae18dec67995bfb&dn=Sintel&tr=http%3A%2F%2Fbt1.archive.org%3A6969%2Fannounce&tr=http%3A%2F%2Fbt2.archive.org%3A6969%2Fannounce",
+    "license": "CC BY 3.0",
+    "description": "Official Internet Archive torrent for the Blender Foundation animated short film Sintel.",
+    "files": [
+      {
+        "path": "Poster.jpg",
+        "sizeBytes": 457811,
+        "size": "447 KB"
+      },
+      {
+        "path": "Poster_thumb.jpg",
+        "sizeBytes": 5860,
+        "size": "5.72 KB"
+      },
+      {
+        "path": "Sintel_Documentary_by_Ali_Boubred.avi",
+        "sizeBytes": 961242162,
+        "size": "917 MB"
+      },
+      {
+        "path": "Sintel_meta.xml",
+        "sizeBytes": 1358,
+        "size": "1.33 KB"
+      },
+      {
+        "path": "__ia_thumb.jpg",
+        "sizeBytes": 3809,
+        "size": "3.72 KB"
+      },
+      {
+        "path": "sintel-2048-stereo.gif",
+        "sizeBytes": 321698,
+        "size": "314 KB"
+      },
+      {
+        "path": "sintel-2048-stereo.mp4",
+        "sizeBytes": 282690045,
+        "size": "270 MB"
+      },
+      {
+        "path": "sintel-2048-stereo.ogv",
+        "sizeBytes": 69900656,
+        "size": "66.66 MB"
+      },
+      {
+        "path": "sintel-2048-stereo_512kb.mp4",
+        "sizeBytes": 77410288,
+        "size": "73.82 MB"
+      },
+      {
+        "path": "sintel-2048-surround.gif",
+        "sizeBytes": 321698,
+        "size": "314 KB"
+      },
+      {
+        "path": "sintel-2048-surround.mp4",
+        "sizeBytes": 310674005,
+        "size": "296 MB"
+      },
+      {
+        "path": "sintel-2048-surround_512kb.mp4",
+        "sizeBytes": 105391480,
+        "size": "101 MB"
+      }
+    ],
+    "trackers": [
+      "http://bt1.archive.org:6969/announce",
+      "http://bt2.archive.org:6969/announce"
+    ],
+    "comments": []
+  },
+  {
+    "id": "blender-tears-of-steel",
+    "title": "Tears of Steel (Blender Open Sci-Fi)",
+    "category": "Open Cinema",
+    "subtags": [
+      "CC-BY",
+      "Sci-Fi",
+      "Archive"
+    ],
+    "verified": true,
+    "sizeBytes": 3428843520,
+    "sizeLabel": "3.19 GB",
+    "pieceLength": 2097152,
+    "pieceCount": 1635,
+    "hasTorrentFile": true,
+    "sourceTorrentUrl": "https://archive.org/download/Tears-of-Steel/Tears-of-Steel_archive.torrent",
+    "sourceType": "official",
+    "seeders": 0,
+    "leechers": 2,
+    "completed": 0,
+    "downloads": 0,
+    "lastScrapedIso": "2026-12-26T02:27:41.304Z",
+    "trackerStatuses": [
+      {
+        "url": "http://bt1.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 0,
+        "leechers": 1,
+        "completed": 0,
+        "latencyMs": 348
+      },
+      {
+        "url": "http://bt2.archive.org:6969/announce",
+        "status": "online",
+        "seeders": 0,
+        "leechers": 2,
+        "completed": 0,
+        "latencyMs": 358
+      }
+    ],
+    "uploadedIso": "2012-10-07T16:20:13.000Z",
+    "uploader": "blender_org",
+    "infoHash": "6017b98802e817efe25792f247dac599b10db96a",
+    "magnetUri": "magnet:?xt=urn:btih:6017b98802e817efe25792f247dac599b10db96a&dn=Tears-of-Steel&tr=http%3A%2F%2Fbt1.archive.org%3A6969%2Fannounce&tr=http%3A%2F%2Fbt2.archive.org%3A6969%2Fannounce",
+    "license": "CC BY 3.0",
+    "description": "Official Internet Archive torrent for Blender Institute live-action/VFX short film Tears of Steel.",
+    "files": [
+      {
+        "path": "01-40-years-later.aif",
+        "sizeBytes": 8203150,
+        "size": "7.82 MB"
+      },
+      {
+        "path": ".____padding_file/15",
+        "sizeBytes": 185458,
+        "size": "181 KB"
+      },
+      {
+        "path": "02-The-dome.aif",
+        "sizeBytes": 82291150,
+        "size": "78.48 MB"
+      },
+      {
+        "path": ".____padding_file/16",
+        "sizeBytes": 1594930,
+        "size": "1.52 MB"
+      },
+      {
+        "path": "03-The-battle.aif",
+        "sizeBytes": 32546350,
+        "size": "31.04 MB"
+      },
+      {
+        "path": ".____padding_file/17",
+        "sizeBytes": 1008082,
+        "size": "984 KB"
+      },
+      {
+        "path": "04-End-credits.aif",
+        "sizeBytes": 27254350,
+        "size": "25.99 MB"
+      },
+      {
+        "path": ".____padding_file/18",
+        "sizeBytes": 8626,
+        "size": "8.42 KB"
+      },
+      {
+        "path": "Surround-tos_dvdsurround-dolby5.1.ac3",
+        "sizeBytes": 41104896,
+        "size": "39.20 MB"
+      },
+      {
+        "path": ".____padding_file/14",
+        "sizeBytes": 838144,
+        "size": "819 KB"
+      },
+      {
+        "path": "Tears-of-Steel_meta.xml",
+        "sizeBytes": 1179,
+        "size": "1.15 KB"
+      },
+      {
+        "path": ".____padding_file/21",
+        "sizeBytes": 2095973,
+        "size": "2.00 MB"
+      },
+      {
+        "path": "__ia_thumb.jpg",
+        "sizeBytes": 7780,
+        "size": "7.60 KB"
+      },
+      {
+        "path": ".____padding_file/22",
+        "sizeBytes": 2089372,
+        "size": "1.99 MB"
+      },
+      {
+        "path": "soundtrack-copyright.txt",
+        "sizeBytes": 610,
+        "size": "610 B"
+      },
+      {
+        "path": ".____padding_file/19",
+        "sizeBytes": 2096542,
+        "size": "2.00 MB"
+      },
+      {
+        "path": "tears_of_steel_1080p.gif",
+        "sizeBytes": 335981,
+        "size": "328 KB"
+      },
+      {
+        "path": ".____padding_file/1",
+        "sizeBytes": 1761171,
+        "size": "1.68 MB"
+      },
+      {
+        "path": "tears_of_steel_1080p.mkv",
+        "sizeBytes": 575683973,
+        "size": "549 MB"
+      },
+      {
+        "path": ".____padding_file/2",
+        "sizeBytes": 1032827,
+        "size": "1009 KB"
+      },
+      {
+        "path": "tears_of_steel_1080p.mp4",
+        "sizeBytes": 76119705,
+        "size": "72.59 MB"
+      },
+      {
+        "path": ".____padding_file/3",
+        "sizeBytes": 1474919,
+        "size": "1.41 MB"
+      },
+      {
+        "path": "tears_of_steel_1080p.ogv",
+        "sizeBytes": 58287278,
+        "size": "55.59 MB"
+      },
+      {
+        "path": ".____padding_file/4",
+        "sizeBytes": 432978,
+        "size": "423 KB"
+      },
+      {
+        "path": "tears_of_steel_1080p.webm",
+        "sizeBytes": 571346576,
+        "size": "545 MB"
+      },
+      {
+        "path": ".____padding_file/5",
+        "sizeBytes": 1175920,
+        "size": "1.12 MB"
+      },
+      {
+        "path": "tears_of_steel_720p.gif",
+        "sizeBytes": 337656,
+        "size": "330 KB"
+      },
+      {
+        "path": ".____padding_file/6",
+        "sizeBytes": 1759496,
+        "size": "1.68 MB"
+      },
+      {
+        "path": "tears_of_steel_720p.mkv",
+        "sizeBytes": 382485247,
+        "size": "365 MB"
+      },
+      {
+        "path": ".____padding_file/7",
+        "sizeBytes": 1293569,
+        "size": "1.23 MB"
+      },
+      {
+        "path": "tears_of_steel_720p.mov",
+        "sizeBytes": 372178639,
+        "size": "355 MB"
+      },
+      {
+        "path": ".____padding_file/11",
+        "sizeBytes": 1114417,
+        "size": "1.06 MB"
+      },
+      {
+        "path": "tears_of_steel_720p.mp4",
+        "sizeBytes": 76435802,
+        "size": "72.89 MB"
+      },
+      {
+        "path": ".____padding_file/8",
+        "sizeBytes": 1158822,
+        "size": "1.11 MB"
+      },
+      {
+        "path": "tears_of_steel_720p.ogv",
+        "sizeBytes": 58529897,
+        "size": "55.82 MB"
+      },
+      {
+        "path": ".____padding_file/9",
+        "sizeBytes": 190359,
+        "size": "186 KB"
+      },
+      {
+        "path": "tears_of_steel_surround.webm",
+        "sizeBytes": 609081701,
+        "size": "581 MB"
+      },
+      {
+        "path": ".____padding_file/10",
+        "sizeBytes": 1189531,
+        "size": "1.13 MB"
+      },
+      {
+        "path": "tearsofsteel-stereo.flac",
+        "sizeBytes": 83769154,
+        "size": "79.89 MB"
+      },
+      {
+        "path": ".____padding_file/12",
+        "sizeBytes": 116926,
+        "size": "114 KB"
+      },
+      {
+        "path": "tearsofsteel-surround.flac",
+        "sizeBytes": 346994847,
+        "size": "331 MB"
+      },
+      {
+        "path": ".____padding_file/13",
+        "sizeBytes": 1132385,
+        "size": "1.08 MB"
+      },
+      {
+        "path": "tos-poster.jpg",
+        "sizeBytes": 310965,
+        "size": "304 KB"
+      },
+      {
+        "path": ".____padding_file/20",
+        "sizeBytes": 1786187,
+        "size": "1.70 MB"
+      }
+    ],
+    "trackers": [
+      "http://bt1.archive.org:6969/announce",
+      "http://bt2.archive.org:6969/announce"
+    ],
+    "comments": []
+  }
+]

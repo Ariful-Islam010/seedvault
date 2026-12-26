@@ -1,7 +1,8 @@
 import {
   ChevronLeft,
   ChevronRight,
-  Copy,
+  Download,
+  ExternalLink,
   Magnet,
   ShieldCheck,
   SlidersHorizontal,
@@ -10,8 +11,10 @@ import type { SortKey, StatusFilter, TorrentEntry } from '../types'
 import {
   CATEGORY_META,
   formatNumber,
+  formatRelativeTime,
   getHealthPercent,
 } from '../utils/format'
+import { getDownloadUrl } from '../utils/api'
 
 interface TorrentTableProps {
   torrents: TorrentEntry[]
@@ -19,12 +22,14 @@ interface TorrentTableProps {
   page: number
   pageSize: number
   selectedId: string | null
+  apiConnected: boolean
   statusFilter: StatusFilter
   sortBy: SortKey
   onStatusFilterChange: (filter: StatusFilter) => void
   onSortChange: (sort: SortKey) => void
   onPageChange: (page: number) => void
   onSelectTorrent: (torrent: TorrentEntry, opener?: HTMLElement | null) => void
+  onOpenMagnet: (torrent: TorrentEntry) => void
   onCopyMagnet: (torrent: TorrentEntry) => void
   onResetFilters: () => void
   heading: string
@@ -33,8 +38,8 @@ interface TorrentTableProps {
 
 const STATUS_OPTIONS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'verified', label: 'Verified' },
-  { id: 'freeleech', label: 'Freeleech' },
+  { id: 'verified', label: 'Official' },
+  { id: 'has_torrent', label: 'Has .torrent' },
 ]
 
 export function TorrentTable({
@@ -43,12 +48,14 @@ export function TorrentTable({
   page,
   pageSize,
   selectedId,
+  apiConnected,
   statusFilter,
   sortBy,
   onStatusFilterChange,
   onSortChange,
   onPageChange,
   onSelectTorrent,
+  onOpenMagnet,
   onCopyMagnet,
   onResetFilters,
   heading,
@@ -57,6 +64,13 @@ export function TorrentTable({
   const totalPages = Math.max(1, Math.ceil(totalMatches / pageSize))
   const startIdx = totalMatches === 0 ? 0 : (page - 1) * pageSize + 1
   const endIdx = Math.min(totalMatches, page * pageSize)
+
+  const getRealDownload = (t: TorrentEntry) =>
+    apiConnected
+      ? t.hasTorrentFile
+        ? getDownloadUrl(t.id)
+        : null
+      : t.sourceTorrentUrl ?? null
 
   return (
     <section aria-label={heading} className="space-y-3">
@@ -70,10 +84,9 @@ export function TorrentTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Status Filter Chips */}
           <div
             role="group"
-            aria-label="Filter by verification status"
+            aria-label="Filter by source status"
             className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-card)] p-1"
           >
             {STATUS_OPTIONS.map((opt) => {
@@ -96,7 +109,6 @@ export function TorrentTable({
             })}
           </div>
 
-          {/* Sort Select */}
           <div className="relative flex items-center">
             <SlidersHorizontal
               size={14}
@@ -115,22 +127,21 @@ export function TorrentTable({
             >
               <option value="seeders">Sort: Seeders</option>
               <option value="newest">Sort: Newest</option>
+              <option value="downloads">Sort: Downloads</option>
               <option value="size">Sort: Size</option>
               <option value="leechers">Sort: Leechers</option>
-              <option value="completed">Sort: Completed</option>
             </select>
           </div>
         </div>
       </div>
 
-      {/* Empty state */}
       {torrents.length === 0 ? (
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-6 py-12 text-center">
           <p className="text-[15px] font-medium text-[var(--text-primary)]">
             No matching torrents found
           </p>
           <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-            Adjust your search query, category, or status filter to view more entries.
+            Adjust your search query or filters, or upload a real `.torrent` file.
           </p>
           <button
             type="button"
@@ -154,17 +165,12 @@ export function TorrentTable({
                 <thead>
                   <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-deep)]/60 text-[12px] font-medium text-[var(--text-muted)]">
                     <th className="py-3 pl-4 pr-3 font-medium">Name</th>
-                    <th className="w-[88px] px-3 py-3 text-right font-medium">Size</th>
+                    <th className="w-[96px] px-3 py-3 text-right font-medium">Size</th>
                     <th className="w-[72px] px-3 py-3 text-right font-medium">Seeders</th>
                     <th className="w-[76px] px-3 py-3 text-right font-medium">Leechers</th>
                     <th className="w-[84px] px-3 py-3 font-medium">Health</th>
-                    <th className="w-[82px] px-3 py-3 text-right font-medium">Added</th>
-                    <th className="hidden w-[132px] px-3 py-3 font-medium lg:table-cell">
-                      Uploader
-                    </th>
-                    <th className="w-[60px] py-3 pl-2 pr-4 text-right font-medium">
-                      <span className="sr-only">Magnet</span>
-                    </th>
+                    <th className="w-[88px] px-3 py-3 text-right font-medium">Added</th>
+                    <th className="w-[100px] py-3 pl-2 pr-4 text-right font-medium">Get</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -172,13 +178,12 @@ export function TorrentTable({
                     const meta = CATEGORY_META[t.category]
                     const health = getHealthPercent(t.seeders, t.leechers)
                     const isSelected = selectedId === t.id
+                    const dlHref = getRealDownload(t)
                     return (
                       <tr
                         key={t.id}
                         className={`ui-interactive group ${
-                          isSelected
-                            ? 'bg-[var(--bg-selected)]'
-                            : 'hover:bg-[var(--bg-hover)]'
+                          isSelected ? 'bg-[var(--bg-selected)]' : 'hover:bg-[var(--bg-hover)]'
                         }`}
                       >
                         <td className="py-3 pl-4 pr-3">
@@ -201,25 +206,18 @@ export function TorrentTable({
                               {t.verified && (
                                 <span
                                   className="inline-flex items-center gap-1 text-[var(--verified)]"
-                                  title="Checksum verified"
+                                  title="Official release"
                                 >
                                   <ShieldCheck size={12} strokeWidth={1.7} aria-hidden="true" />
-                                  <span>Verified</span>
+                                  <span>Official</span>
                                 </span>
                               )}
-                              {t.freeleech && (
-                                <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
-                                  FL
-                                </span>
-                              )}
-                              {t.subtags.slice(0, 2).map((tag) => (
-                                <span
-                                  key={tag}
-                                  className="rounded border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]"
-                                >
-                                  {tag}
-                                </span>
-                              ))}
+                              <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
+                                {t.hasTorrentFile ? '.torrent' : 'Magnet'}
+                              </span>
+                              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                {t.downloads} dl
+                              </span>
                             </div>
                           </div>
                         </td>
@@ -237,50 +235,63 @@ export function TorrentTable({
                         </td>
 
                         <td className="px-3 py-3">
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="h-1.5 w-12 overflow-hidden rounded-full bg-[var(--bg-raised)]"
-                              aria-label={`Swarm health ${health}%`}
-                            >
+                          {health === null ? (
+                            <span className="font-mono text-[12px] text-[var(--text-muted)]">—</span>
+                          ) : (
+                            <div className="flex items-center gap-2">
                               <div
-                                className="h-full rounded-full"
-                                style={{
-                                  width: `${health}%`,
-                                  backgroundColor:
-                                    health >= 70
-                                      ? 'var(--seeders)'
-                                      : health >= 40
-                                        ? 'var(--verified)'
-                                        : 'var(--leechers)',
-                                }}
-                              />
+                                className="h-1.5 w-12 overflow-hidden rounded-full bg-[var(--bg-raised)]"
+                                aria-label={`Swarm health ${health}%`}
+                              >
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${health}%`,
+                                    backgroundColor:
+                                      health >= 70
+                                        ? 'var(--seeders)'
+                                        : health >= 40
+                                          ? 'var(--verified)'
+                                          : 'var(--leechers)',
+                                  }}
+                                />
+                              </div>
+                              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                {health}%
+                              </span>
                             </div>
-                            <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                              {health}%
-                            </span>
-                          </div>
+                          )}
                         </td>
 
                         <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-[12px] text-[var(--text-muted)]">
-                          {t.uploadedAt}
-                        </td>
-
-                        <td className="hidden px-3 py-3 lg:table-cell">
-                          <span className="truncate text-[13px] text-[var(--text-secondary)]">
-                            {t.uploader}
-                          </span>
+                          {formatRelativeTime(t.uploadedIso)}
                         </td>
 
                         <td className="py-3 pl-2 pr-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => onCopyMagnet(t)}
-                            aria-label={`Copy magnet link for ${t.title}`}
-                            title="Copy magnet URI"
-                            className="ui-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                          >
-                            <Magnet size={15} strokeWidth={1.5} />
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            {dlHref && (
+                              <a
+                                href={dlHref}
+                                download
+                                target={apiConnected ? undefined : '_blank'}
+                                rel={apiConnected ? undefined : 'noopener noreferrer'}
+                                aria-label={`Download .torrent for ${t.title}`}
+                                title="Download .torrent"
+                                className="ui-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:border-[var(--seeders)] hover:text-[var(--seeders)]"
+                              >
+                                <Download size={14} strokeWidth={1.5} />
+                              </a>
+                            )}
+                            <a
+                              href={t.magnetUri}
+                              onClick={() => onOpenMagnet(t)}
+                              aria-label={`Open magnet link for ${t.title}`}
+                              title="Open in torrent client"
+                              className="ui-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                            >
+                              <Magnet size={14} strokeWidth={1.5} />
+                            </a>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -294,8 +305,8 @@ export function TorrentTable({
           <div className="grid grid-cols-1 gap-2.5 md:hidden">
             {torrents.map((t) => {
               const meta = CATEGORY_META[t.category]
-              const health = getHealthPercent(t.seeders, t.leechers)
               const isSelected = selectedId === t.id
+              const dlHref = getRealDownload(t)
               return (
                 <article
                   key={t.id}
@@ -318,14 +329,12 @@ export function TorrentTable({
                       {t.verified && (
                         <span className="inline-flex items-center gap-1 text-[var(--verified)]">
                           <ShieldCheck size={13} strokeWidth={1.6} aria-hidden="true" />
-                          <span>Verified</span>
+                          <span>Official</span>
                         </span>
                       )}
-                      {t.freeleech && (
-                        <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--accent)]">
-                          FL
-                        </span>
-                      )}
+                      <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]">
+                        {t.hasTorrentFile ? '.torrent' : 'Magnet'}
+                      </span>
                     </div>
                   </div>
 
@@ -339,39 +348,58 @@ export function TorrentTable({
 
                   <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-[12px]">
                     <span className="text-[var(--text-secondary)]">{t.sizeLabel}</span>
-                    <span className="text-[var(--seeders)]">
-                      {formatNumber(t.seeders)} S
+                    <span className="text-[var(--seeders)]">{formatNumber(t.seeders)} S</span>
+                    <span className="text-[var(--leechers)]">{formatNumber(t.leechers)} L</span>
+                    <span className="text-[var(--text-muted)]">{t.downloads} dl</span>
+                    <span className="text-[var(--text-muted)]">
+                      {formatRelativeTime(t.uploadedIso)}
                     </span>
-                    <span className="text-[var(--leechers)]">
-                      {formatNumber(t.leechers)} L
-                    </span>
-                    <span className="text-[var(--text-muted)]">{health}% health</span>
-                    <span className="text-[var(--text-muted)]">{t.uploadedAt}</span>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--border-hairline)] pt-3">
+                  <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[var(--border-hairline)] pt-3">
                     <button
                       type="button"
                       onClick={(e) => onSelectTorrent(t, e.currentTarget)}
-                      className="ui-interactive inline-flex h-11 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-3 text-[13px] font-medium text-[var(--text-primary)]"
+                      className="ui-interactive inline-flex h-11 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-raised)] px-2 text-[13px] font-medium text-[var(--text-primary)]"
                     >
                       Details
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onCopyMagnet(t)}
-                      className="ui-interactive inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-[13px] font-medium text-[var(--on-accent)]"
+                    {dlHref ? (
+                      <a
+                        href={dlHref}
+                        download
+                        target={apiConnected ? undefined : '_blank'}
+                        rel={apiConnected ? undefined : 'noopener noreferrer'}
+                        className="ui-interactive inline-flex h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-2 text-[13px] font-medium text-[var(--text-primary)]"
+                      >
+                        <Download size={14} strokeWidth={1.6} />
+                        <span>File</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onCopyMagnet(t)}
+                        className="ui-interactive inline-flex h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] px-2 text-[13px] font-medium text-[var(--text-primary)]"
+                      >
+                        <Magnet size={14} strokeWidth={1.6} />
+                        <span>Copy</span>
+                      </button>
+                    )}
+                    <a
+                      href={t.magnetUri}
+                      onClick={() => onOpenMagnet(t)}
+                      className="ui-interactive inline-flex h-11 items-center justify-center gap-1 rounded-lg bg-[var(--accent)] px-2 text-[13px] font-medium text-[var(--on-accent)]"
                     >
-                      <Copy size={14} strokeWidth={1.7} />
+                      <ExternalLink size={14} strokeWidth={1.7} />
                       <span>Magnet</span>
-                    </button>
+                    </a>
                   </div>
                 </article>
               )
             })}
           </div>
 
-          {/* Pagination Footer */}
+          {/* Pagination */}
           <div className="flex flex-col items-center justify-between gap-3 pt-1 text-[13px] text-[var(--text-muted)] sm:flex-row">
             <span className="font-mono">
               Showing {startIdx}–{endIdx} of {totalMatches}

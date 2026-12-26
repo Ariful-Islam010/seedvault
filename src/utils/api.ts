@@ -3,31 +3,33 @@ import type {
   TorrentComment,
   TorrentEntry,
   TorrentRequest,
+  TorrentSourceType,
 } from '../types'
 
-export type BackendStatus = 'postgres' | 'file' | 'memory' | 'local'
+export type BackendStatus = 'cosmos' | 'postgres' | 'file' | 'memory' | 'local'
 
 interface HealthPayload {
   ok: boolean
-  storage: 'postgres' | 'file' | 'memory'
+  storage: 'cosmos' | 'postgres' | 'file' | 'memory'
 }
 
-const LS_TORRENTS_KEY = 'sv-torrents-v1'
-const LS_REQUESTS_KEY = 'sv-requests-v1'
-const LS_UPVOTES_KEY = 'sv-upvotes-v1'
+const LS_TORRENTS_KEY = 'sv2-torrents'
+const LS_REQUESTS_KEY = 'sv2-requests'
+const LS_UPVOTES_KEY = 'sv2-upvotes'
+const LS_DELETE_TOKENS_KEY = 'sv2-delete-tokens'
 
 export interface CreateTorrentPayload {
-  title: string
+  torrentBase64?: string
+  magnetUri?: string
+  title?: string
   category: Category
-  sizeBytes: number
-  sizeLabel: string
-  subtags: string[]
-  freeleech: boolean
+  sizeBytes?: number
+  sizeLabel?: string
+  subtags?: string[]
   uploader?: string
-  infoHash?: string
   license?: string
   description: string
-  files?: TorrentEntry['files']
+  sourceType?: TorrentSourceType
 }
 
 export interface CreateRequestPayload {
@@ -35,10 +37,9 @@ export interface CreateRequestPayload {
   category: Category
   requestedBy?: string
   notes?: string
-  bountyLabel?: string
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit, timeoutMs = 4500): Promise<T> {
+async function apiFetch<T>(path: string, init?: RequestInit, timeoutMs = 12000): Promise<T> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
@@ -68,7 +69,7 @@ async function apiFetch<T>(path: string, init?: RequestInit, timeoutMs = 4500): 
 
 export async function checkApiHealth(): Promise<{ connected: boolean; storage: BackendStatus }> {
   try {
-    const data = await apiFetch<HealthPayload>('/api/health', undefined, 2500)
+    const data = await apiFetch<HealthPayload>('/api/health', undefined, 5000)
     if (data && data.ok && data.storage) {
       return { connected: true, storage: data.storage }
     }
@@ -78,14 +79,40 @@ export async function checkApiHealth(): Promise<{ connected: boolean; storage: B
   }
 }
 
+export function getDownloadUrl(id: string): string {
+  return `/api/torrents/${encodeURIComponent(id)}/download`
+}
+
 export function fetchTorrents(): Promise<TorrentEntry[]> {
   return apiFetch<TorrentEntry[]>('/api/torrents')
 }
 
-export function createTorrentApi(payload: CreateTorrentPayload): Promise<TorrentEntry> {
-  return apiFetch<TorrentEntry>('/api/torrents', {
+export function createTorrentApi(
+  payload: CreateTorrentPayload,
+): Promise<{ torrent: TorrentEntry; deleteToken: string }> {
+  return apiFetch<{ torrent: TorrentEntry; deleteToken: string }>('/api/torrents', {
     method: 'POST',
     body: JSON.stringify(payload),
+  }, 20000)
+}
+
+export function scrapeTorrentApi(id: string): Promise<TorrentEntry> {
+  return apiFetch<TorrentEntry>(`/api/torrents/${encodeURIComponent(id)}/scrape`, {
+    method: 'POST',
+  }, 15000)
+}
+
+export function recordMagnetHitApi(id: string): Promise<{ id: string; downloads: number }> {
+  return apiFetch<{ id: string; downloads: number }>(
+    `/api/torrents/${encodeURIComponent(id)}/magnet-hit`,
+    { method: 'POST' },
+  )
+}
+
+export function deleteTorrentApi(id: string, deleteToken: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`/api/torrents/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { 'X-Delete-Token': deleteToken },
   })
 }
 
@@ -118,6 +145,7 @@ export function voteRequestApi(id: string, delta: number): Promise<TorrentReques
   })
 }
 
+// Local browser fallback (for static GitHub Pages)
 export function loadLocalTorrents(): TorrentEntry[] | null {
   try {
     const raw = window.localStorage.getItem(LS_TORRENTS_KEY)
@@ -137,14 +165,14 @@ export function saveLocalTorrents(items: TorrentEntry[]): void {
   }
 }
 
-export function loadLocalRequests(): TorrentRequest[] | null {
+export function loadLocalRequests(): TorrentRequest[] {
   try {
     const raw = window.localStorage.getItem(LS_REQUESTS_KEY)
-    if (!raw) return null
+    if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as TorrentRequest[]) : null
+    return Array.isArray(parsed) ? (parsed as TorrentRequest[]) : []
   } catch {
-    return null
+    return []
   }
 }
 
@@ -171,6 +199,37 @@ export function saveUpvotedIds(ids: Set<string>): void {
   try {
     window.localStorage.setItem(LS_UPVOTES_KEY, JSON.stringify(Array.from(ids)))
   } catch {
-    // ignore storage errors
+    // ignore
+  }
+}
+
+export function loadDeleteTokens(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(LS_DELETE_TOKENS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveDeleteToken(id: string, token: string): void {
+  try {
+    const all = loadDeleteTokens()
+    all[id] = token
+    window.localStorage.setItem(LS_DELETE_TOKENS_KEY, JSON.stringify(all))
+  } catch {
+    // ignore
+  }
+}
+
+export function removeDeleteToken(id: string): void {
+  try {
+    const all = loadDeleteTokens()
+    delete all[id]
+    window.localStorage.setItem(LS_DELETE_TOKENS_KEY, JSON.stringify(all))
+  } catch {
+    // ignore
   }
 }

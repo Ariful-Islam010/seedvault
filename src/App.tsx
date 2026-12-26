@@ -7,23 +7,30 @@ import type {
   TorrentEntry,
   TorrentRequest,
 } from './types'
-import { CATEGORIES, INITIAL_REQUESTS, INITIAL_TORRENTS } from './data/torrents'
+import { CATEGORIES, REAL_FALLBACK_CATALOG } from './data/torrents'
 import { copyToClipboard } from './utils/format'
 import {
   addCommentApi,
   checkApiHealth,
   createRequestApi,
   createTorrentApi,
+  deleteTorrentApi,
   fetchRequests,
   fetchTorrents,
+  loadDeleteTokens,
   loadLocalRequests,
   loadLocalTorrents,
   loadUpvotedIds,
+  recordMagnetHitApi,
+  removeDeleteToken,
+  saveDeleteToken,
   saveLocalRequests,
   saveLocalTorrents,
   saveUpvotedIds,
+  scrapeTorrentApi,
   voteRequestApi,
   type BackendStatus,
+  type CreateTorrentPayload,
 } from './utils/api'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
@@ -40,14 +47,17 @@ const PAGE_SIZE = 12
 
 export default function App() {
   const [torrents, setTorrents] = useState<TorrentEntry[]>(
-    () => loadLocalTorrents() ?? INITIAL_TORRENTS,
+    () => loadLocalTorrents() ?? REAL_FALLBACK_CATALOG,
   )
   const [requests, setRequests] = useState<TorrentRequest[]>(() => {
     const upvoted = loadUpvotedIds()
-    const base = loadLocalRequests() ?? INITIAL_REQUESTS
-    return base.map((r) => ({ ...r, upvoted: upvoted.has(r.id) || r.upvoted }))
+    return loadLocalRequests().map((r) => ({ ...r, upvoted: upvoted.has(r.id) }))
   })
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('local')
+  const [apiConnected, setApiConnected] = useState(false)
+  const [deleteTokens, setDeleteTokens] = useState<Record<string, string>>(() =>
+    loadDeleteTokens(),
+  )
   const [activeView, setActiveView] = useState<NavView>('browse')
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
   const [searchQuery, setSearchQuery] = useState('')
@@ -74,6 +84,7 @@ export default function App() {
       const health = await checkApiHealth()
       if (cancelled || !health.connected) return
       backendConnectedRef.current = true
+      setApiConnected(true)
       setBackendStatus(health.storage)
       try {
         const [remoteTorrents, remoteRequests] = await Promise.all([
@@ -85,7 +96,7 @@ export default function App() {
         setTorrents(remoteTorrents)
         setRequests(remoteRequests.map((r) => ({ ...r, upvoted: upvoted.has(r.id) })))
       } catch {
-        // Keep fallback state if hydration fails
+        // Keep local cache if hydration fails temporarily
       }
     })()
     return () => {
@@ -111,7 +122,7 @@ export default function App() {
   const notify = useCallback((message: string) => {
     setToast(message)
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800)
   }, [])
 
   const categoryCounts = useMemo(() => {
@@ -123,12 +134,17 @@ export default function App() {
     return counts
   }, [torrents])
 
+  const totalDownloads = useMemo(
+    () => torrents.reduce((sum, t) => sum + (t.downloads ?? 0), 0),
+    [torrents],
+  )
+
   const filteredTorrents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     const base = torrents.filter((t) => {
       if (selectedCategory !== 'All' && t.category !== selectedCategory) return false
       if (statusFilter === 'verified' && !t.verified) return false
-      if (statusFilter === 'freeleech' && !t.freeleech) return false
+      if (statusFilter === 'has_torrent' && !t.hasTorrentFile) return false
       if (!q) return true
       return (
         t.title.toLowerCase().includes(q) ||
@@ -139,29 +155,24 @@ export default function App() {
       )
     })
 
-    const sorted = [...base].sort((a, b) => {
-      if (activeView === 'trending' && sortBy === 'seeders') {
-        return b.trendingScore - a.trendingScore
-      }
-      if (activeView === 'top100' && sortBy === 'seeders') {
-        return b.completed - a.completed
-      }
-      switch (sortBy) {
+    const effectiveSort: SortKey =
+      activeView === 'top' && sortBy === 'seeders' ? 'seeders' : sortBy
+
+    return [...base].sort((a, b) => {
+      switch (effectiveSort) {
         case 'newest':
           return b.uploadedIso.localeCompare(a.uploadedIso)
         case 'size':
           return b.sizeBytes - a.sizeBytes
+        case 'downloads':
+          return (b.downloads ?? 0) - (a.downloads ?? 0)
         case 'leechers':
-          return b.leechers - a.leechers
-        case 'completed':
-          return b.completed - a.completed
+          return (b.leechers ?? -1) - (a.leechers ?? -1)
         case 'seeders':
         default:
-          return b.seeders - a.seeders
+          return (b.seeders ?? -1) - (a.seeders ?? -1)
       }
     })
-
-    return sorted
   }, [torrents, selectedCategory, statusFilter, searchQuery, sortBy, activeView])
 
   useEffect(() => {
@@ -193,12 +204,78 @@ export default function App() {
     }, 0)
   }, [])
 
+  const handleMagnetHit = useCallback((torrent: TorrentEntry) => {
+    if (backendConnectedRef.current) {
+      recordMagnetHitApi(torrent.id)
+        .then(({ downloads }) => {
+          setTorrents((prev) =>
+            prev.map((t) => (t.id === torrent.id ? { ...t, downloads } : t)),
+          )
+        })
+        .catch(() => {})
+    } else {
+      setTorrents((prev) => {
+        const next = prev.map((t) =>
+          t.id === torrent.id ? { ...t, downloads: (t.downloads ?? 0) + 1 } : t,
+        )
+        saveLocalTorrents(next)
+        return next
+      })
+    }
+  }, [])
+
   const handleCopyMagnet = useCallback(
     async (torrent: TorrentEntry) => {
       const ok = await copyToClipboard(torrent.magnetUri)
-      notify(ok ? 'Magnet URI copied to clipboard' : 'Unable to copy magnet URI')
+      if (ok) {
+        handleMagnetHit(torrent)
+        notify('Magnet URI copied to clipboard')
+      } else {
+        notify('Unable to copy magnet URI')
+      }
+    },
+    [handleMagnetHit, notify],
+  )
+
+  const handleScrapeTorrent = useCallback(
+    async (torrentId: string) => {
+      try {
+        const updated = await scrapeTorrentApi(torrentId)
+        setTorrents((prev) => prev.map((t) => (t.id === torrentId ? updated : t)))
+        const onlineCount =
+          updated.trackerStatuses?.filter((s) => s.status === 'online').length ?? 0
+        notify(
+          onlineCount > 0
+            ? `Live swarm updated (${onlineCount} tracker${onlineCount === 1 ? '' : 's'} online)`
+            : 'Trackers unreachable right now',
+        )
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Live scrape failed')
+      }
     },
     [notify],
+  )
+
+  const handleDeleteTorrent = useCallback(
+    async (torrentId: string) => {
+      const token = deleteTokens[torrentId]
+      if (!token) return
+      try {
+        await deleteTorrentApi(torrentId, token)
+        removeDeleteToken(torrentId)
+        setDeleteTokens((prev) => {
+          const next = { ...prev }
+          delete next[torrentId]
+          return next
+        })
+        setTorrents((prev) => prev.filter((t) => t.id !== torrentId))
+        setActiveTorrentId(null)
+        notify('Torrent deleted permanently')
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to delete torrent')
+      }
+    },
+    [deleteTokens, notify],
   )
 
   const handleAddComment = useCallback(
@@ -213,11 +290,10 @@ export default function App() {
           )
           return
         } catch {
-          notify('Failed to save comment to API')
+          notify('Failed to save comment')
           return
         }
       }
-
       setTorrents((prev) => {
         const next = prev.map((t) =>
           t.id === torrentId
@@ -228,8 +304,7 @@ export default function App() {
                   {
                     id: `c-${Date.now()}`,
                     author,
-                    trust: 'Member' as const,
-                    postedAt: 'Just now',
+                    postedAtIso: new Date().toISOString(),
                     body,
                   },
                 ],
@@ -244,45 +319,23 @@ export default function App() {
   )
 
   const handlePublishTorrent = useCallback(
-    async (entry: TorrentEntry) => {
-      let published = entry
-      if (backendConnectedRef.current) {
-        try {
-          published = await createTorrentApi({
-            title: entry.title,
-            category: entry.category,
-            sizeBytes: entry.sizeBytes,
-            sizeLabel: entry.sizeLabel,
-            subtags: entry.subtags,
-            freeleech: entry.freeleech,
-            uploader: entry.uploader,
-            infoHash: entry.infoHash,
-            license: entry.license,
-            description: entry.description,
-            files: entry.files,
-          })
-        } catch (err) {
-          notify(err instanceof Error ? err.message : 'Failed to publish to API')
-          return
-        }
+    async (payload: CreateTorrentPayload) => {
+      if (!backendConnectedRef.current) {
+        throw new Error(
+          'Publishing real .torrent binaries requires the live Azure backend API.',
+        )
       }
-
-      setTorrents((prev) => {
-        const next = [published, ...prev]
-        if (!backendConnectedRef.current) saveLocalTorrents(next)
-        return next
-      })
+      const { torrent, deleteToken } = await createTorrentApi(payload)
+      saveDeleteToken(torrent.id, deleteToken)
+      setDeleteTokens((prev) => ({ ...prev, [torrent.id]: deleteToken }))
+      setTorrents((prev) => [torrent, ...prev])
       setSelectedCategory('All')
       setStatusFilter('all')
       setSearchQuery('')
       setSortBy('newest')
       setActiveView('browse')
-      setActiveTorrentId(published.id)
-      notify(
-        backendConnectedRef.current
-          ? 'Published torrent to backend API'
-          : 'Saved torrent locally in browser',
-      )
+      setActiveTorrentId(torrent.id)
+      notify('Published real torrent to database')
     },
     [notify],
   )
@@ -313,12 +366,10 @@ export default function App() {
         try {
           const updated = await voteRequestApi(id, delta)
           setRequests((prev) =>
-            prev.map((r) =>
-              r.id === id ? { ...updated, upvoted: nextUpvoted } : r,
-            ),
+            prev.map((r) => (r.id === id ? { ...updated, upvoted: nextUpvoted } : r)),
           )
         } catch {
-          notify('Unable to sync vote with API')
+          notify('Unable to sync vote with backend')
         }
       }
     },
@@ -326,46 +377,41 @@ export default function App() {
   )
 
   const handleCreateRequest = useCallback(
-    async (data: Omit<TorrentRequest, 'id' | 'votes' | 'requestedAt' | 'status'>) => {
+    async (data: {
+      title: string
+      category: Category
+      requestedBy?: string
+      notes?: string
+    }) => {
       let created: TorrentRequest = {
-        ...data,
         id: `req-${Date.now()}`,
+        title: data.title,
+        category: data.category,
+        requestedBy: data.requestedBy || 'anonymous',
+        requestedAtIso: new Date().toISOString(),
+        notes: data.notes || '',
         votes: 1,
-        upvoted: true,
-        requestedAt: 'Just now',
         status: 'Open',
+        upvoted: true,
       }
-
       if (backendConnectedRef.current) {
         try {
-          const saved = await createRequestApi({
-            title: data.title,
-            category: data.category,
-            requestedBy: data.requestedBy,
-            notes: data.notes,
-            bountyLabel: data.bountyLabel,
-          })
+          const saved = await createRequestApi(data)
           created = { ...saved, upvoted: true }
         } catch {
-          notify('Failed to submit request to API')
+          notify('Failed to submit request')
           return
         }
       }
-
       const upvotedIds = loadUpvotedIds()
       upvotedIds.add(created.id)
       saveUpvotedIds(upvotedIds)
-
       setRequests((prev) => {
         const next = [created, ...prev]
         if (!backendConnectedRef.current) saveLocalRequests(next)
         return next
       })
-      notify(
-        backendConnectedRef.current
-          ? 'Request saved to backend API'
-          : 'Request saved locally in browser',
-      )
+      notify('Request submitted')
     },
     [notify],
   )
@@ -392,16 +438,12 @@ export default function App() {
       title: selectedCategory === 'All' ? 'Directory' : selectedCategory,
       subtitle:
         selectedCategory === 'All'
-          ? 'Open-source distributions, public-domain cinema, datasets, and verified archives'
-          : `Showing verified and community entries in ${selectedCategory}`,
+          ? 'Real BitTorrent files, verified SHA-1 infohashes, and live tracker swarm counts'
+          : `Showing indexed releases in ${selectedCategory}`,
     },
-    trending: {
-      title: 'Trending',
-      subtitle: 'Fastest-growing swarms over the past 24 hours',
-    },
-    top100: {
-      title: 'Top 100',
-      subtitle: 'Most completed torrents ranked by historical downloads',
+    top: {
+      title: 'Top Seeded',
+      subtitle: 'Torrents ranked by live reported seeders from public trackers',
     },
     requests: {
       title: 'Requests',
@@ -409,7 +451,7 @@ export default function App() {
     },
     upload: {
       title: 'Upload',
-      subtitle: 'Publish a new legal torrent entry',
+      subtitle: 'Publish a real .torrent file or Magnet URI',
     },
   }
 
@@ -420,6 +462,7 @@ export default function App() {
         selectedCategory={selectedCategory}
         categoryCounts={categoryCounts}
         totalCount={torrents.length}
+        totalDownloads={totalDownloads}
         backendStatus={backendStatus}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -446,9 +489,7 @@ export default function App() {
         />
 
         <main className="mx-auto w-full max-w-[1440px] min-w-0 flex-1 space-y-6 px-4 pt-5 pb-24 lg:px-6 lg:py-6">
-          {(activeView === 'browse' ||
-            activeView === 'trending' ||
-            activeView === 'top100') && (
+          {(activeView === 'browse' || activeView === 'top') && (
             <>
               <div className="flex flex-col gap-1">
                 <h1 className="text-[24px] leading-tight font-medium tracking-tight text-[var(--text-primary)] sm:text-[28px]">
@@ -476,6 +517,7 @@ export default function App() {
                 page={page}
                 pageSize={PAGE_SIZE}
                 selectedId={activeTorrentId}
+                apiConnected={apiConnected}
                 statusFilter={statusFilter}
                 sortBy={sortBy}
                 onStatusFilterChange={setStatusFilter}
@@ -485,15 +527,10 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' })
                 }}
                 onSelectTorrent={handleSelectTorrent}
+                onOpenMagnet={handleMagnetHit}
                 onCopyMagnet={handleCopyMagnet}
                 onResetFilters={handleResetFilters}
-                heading={
-                  activeView === 'trending'
-                    ? 'Trending swarms'
-                    : activeView === 'top100'
-                      ? 'All-time top releases'
-                      : 'All torrents'
-                }
+                heading={activeView === 'top' ? 'Most seeded swarms' : 'All torrents'}
                 subtitle={`${filteredTorrents.length} matching entries`}
               />
             </>
@@ -511,15 +548,26 @@ export default function App() {
             <UploadView
               onPublish={handlePublishTorrent}
               onCancel={() => handleSelectView('browse')}
+              onNotify={notify}
             />
           )}
 
           <footer className="border-t border-[var(--border-hairline)] pt-5 text-[12px] text-[var(--text-muted)]">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <span>
-                SeedVault indexes only open-source, Creative Commons, and public-domain media with SHA-256 verification.
+                SeedVault — Open BitTorrent Directory · Real .torrent &amp; Magnet Indexing
               </span>
-              <span className="font-mono">UI demo · Legal catalog</span>
+              <span className="font-mono">
+                {backendStatus === 'cosmos'
+                  ? 'Azure Cosmos DB · Free Tier'
+                  : backendStatus === 'postgres'
+                    ? 'PostgreSQL'
+                    : backendStatus === 'file'
+                      ? 'Local JSON DB'
+                      : backendStatus === 'memory'
+                        ? 'Azure Functions API'
+                        : 'Static fallback'}
+              </span>
             </div>
           </footer>
         </main>
@@ -529,8 +577,13 @@ export default function App() {
 
       <TorrentDetailDrawer
         torrent={activeTorrent}
+        apiConnected={apiConnected}
+        canDelete={Boolean(activeTorrent && deleteTokens[activeTorrent.id])}
         onClose={handleCloseDrawer}
         onCopyMagnet={handleCopyMagnet}
+        onOpenMagnet={handleMagnetHit}
+        onScrape={handleScrapeTorrent}
+        onDelete={handleDeleteTorrent}
         onAddComment={handleAddComment}
         onNotify={notify}
       />
